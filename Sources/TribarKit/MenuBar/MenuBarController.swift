@@ -121,6 +121,7 @@ public final class MenuBarController: NSObject {
             NSWorkspace.shared.notificationCenter.removeObserver($0)
         }
         notificationTokens.removeAll()
+        savePositions()
         if mode == .systemSwitches { applyHiddenApps(allowed: true) }
         if let dividerItem {
             dividerItem.length = Self.expandedDividerLength
@@ -137,16 +138,38 @@ public final class MenuBarController: NSObject {
         guard started else { return }
         closeDropdown()
         disarmRehide()
+        savePositions()
         if mode == .systemSwitches { applyHiddenApps(allowed: true) }
+    }
+
+    private static func positionKey(_ item: NSStatusItem) -> String {
+        "NSStatusItem Preferred Position \(item.autosaveName ?? "")"
     }
 
     /// Removing a status item makes macOS forget its position in the menu bar, and with it
     /// which icons sit left of the divider. The position is put back so it survives.
     private static func remove(_ item: NSStatusItem) {
-        let key = "NSStatusItem Preferred Position \(item.autosaveName ?? "")"
+        let key = positionKey(item)
         let saved = UserDefaults.standard.object(forKey: key)
         NSStatusBar.system.removeStatusItem(item)
         if let saved { UserDefaults.standard.set(saved, forKey: key) }
+    }
+
+    /// Records where Tribar's own items sit, as a distance from the right end of the menu bar.
+    /// macOS only remembers a status item's place after the user drags it, so without this
+    /// the divider would land somewhere else on every launch and the hidden set would change.
+    private func savePositions() {
+        for item in [countItem, dividerItem].compactMap({ $0 }) {
+            guard let frame = item.button?.window?.frame,
+                  let screen = NSScreen.screens.first(where: { $0.frame.minX < frame.maxX && frame.maxX <= $0.frame.maxX + 1
+                      && $0.frame.minY <= frame.midY && frame.midY <= $0.frame.maxY }) else { continue }
+            let distance = Double(screen.frame.maxX - frame.maxX)
+            guard distance >= 0 else { continue }
+            let key = Self.positionKey(item)
+            if UserDefaults.standard.double(forKey: key) != distance || UserDefaults.standard.object(forKey: key) == nil {
+                UserDefaults.standard.set(distance, forKey: key)
+            }
+        }
     }
 
     // MARK: Divider mode
@@ -271,6 +294,7 @@ public final class MenuBarController: NSObject {
         }
         if model.hidden != hidden { model.hidden = hidden }
         if model.hideable != hideable { model.hideable = hideable }
+        savePositions()
         updateCountButton()
         if panel?.isVisible == true { sizeDropdown() }
     }
