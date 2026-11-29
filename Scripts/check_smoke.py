@@ -91,6 +91,22 @@ if focus and minimized and restored:
     calc = [w for w in restored["registry"]["windows"] if w["app"] == "Calculator"]
     check("clicking again restores", bool(calc) and not calc[0]["minimized"], str(calc))
 
+if restored and s:
+    # Every window should end above the taskbar, including ones that cannot be resized.
+    bar = restored["taskbar"][0]["frame"]
+    screen_height = restored["screens"][0][3]
+    bar_top = screen_height - (bar[1] + bar[3])
+    under = [w for w in restored["registry"]["windows"]
+             if not w["minimized"] and w["frame"][1] + w["frame"][3] > bar_top + 1]
+    check("windows are kept clear of the taskbar", not under, f"bar top {bar_top}, under it: {under}")
+
+closed = load("08b-switcher-closed")
+if closed and restored:
+    before = len(restored["registry"]["windows"])
+    after = len(closed["registry"]["windows"])
+    check("W closes the selected window from the switcher", after == before - 1, f"{before} -> {after}")
+    check("the switcher closes afterwards", not closed["switcher"]["active"])
+
 initial = load("09a-menubar-initial")
 hidden = load("09-menubar-hidden")
 dropdown = load("10-menubar-dropdown")

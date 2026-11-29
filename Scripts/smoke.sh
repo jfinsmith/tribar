@@ -44,6 +44,9 @@ shot 01-launch
 # Switcher, driven by real key events through the event tap.
 "$BIN" --keys "opt+ tab sleep:2.5 tab sleep:2.0 opt-" &
 KEYS_PID=$!
+# A stack sample of the first appearance, kept for diagnosing stalls.
+( sample "$APP_PID" 2 -file "$OUT/sample-switcher.txt" >/dev/null 2>&1 \
+    || sudo -n sample "$APP_PID" 2 -file "$OUT/sample-switcher.txt" >/dev/null 2>&1 || true ) &
 sleep 1.6
 dump 02-switcher-open
 shot 02-switcher-open
@@ -73,6 +76,11 @@ shot 07-taskbar-minimized
 cmd taskbar-activate Calculator
 sleep 1.5
 dump 08-taskbar-restored
+
+# Closing a window from the switcher with W.
+"$BIN" --keys "opt+ tab sleep:1.5 w sleep:2.0 opt-"
+sleep 1.5
+dump 08b-switcher-closed
 
 # Menu bar: two stand-in apps with an icon each, started after Tribar.
 make_fixture() {
