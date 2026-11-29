@@ -39,5 +39,4 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "Tribar" -srcfolder "$STAGE" -ov -format UDZO "dist/Tribar-$VERSION.dmg"
 rm -rf "$STAGE"
-tar -C dist -czf dist/Tribar.app.tar.gz Tribar.app
 ls -la dist

@@ -29,10 +29,6 @@ jobs:
           TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/package.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: tribar-app
-          path: dist/Tribar.app.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
           name: tribar-dmg
           path: dist/*.dmg
 
@@ -48,15 +44,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: tribar-app
+          name: tribar-dmg
           path: dist
-      - name: Unpack
+      - name: Install from the DMG
         run: |
           sw_vers
-          tar -C dist -xzf dist/Tribar.app.tar.gz
-          codesign --verify --strict --verbose=2 dist/Tribar.app
+          hdiutil attach dist/Tribar-*.dmg -nobrowse -readonly -mountpoint /tmp/tribar-dmg
+          ls -la /tmp/tribar-dmg
+          test -L /tmp/tribar-dmg/Applications
+          sudo rm -rf /Applications/Tribar.app
+          sudo cp -R /tmp/tribar-dmg/Tribar.app /Applications/
+          hdiutil detach /tmp/tribar-dmg
+          codesign --verify --strict --verbose=2 /Applications/Tribar.app
+          codesign -d -r- /Applications/Tribar.app 2>&1 | tail -2
+          lipo -archs /Applications/Tribar.app/Contents/MacOS/Tribar
+          /Applications/Tribar.app/Contents/MacOS/Tribar --version
       - name: End-to-end test
-        run: Scripts/smoke.sh "$PWD/dist/Tribar.app" "$PWD/smoke-out"
+        run: Scripts/smoke.sh /Applications/Tribar.app "$PWD/smoke-out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
