@@ -64,8 +64,25 @@ How icons are hidden depends on the macOS version, because macOS 27 changed the 
   show it. Tribar uses macOS's own "Allow in the Menu Bar" switches, so the first time it
   asks you to pick the file that holds them. Quitting Tribar brings every icon back.
 - **macOS 26 and earlier.** Choose **Show All Icons** in the dropdown, hold Command and drag
-  icons to the left of the thin divider line, then choose **Hide Icons**. A newly installed
-  app's icon appears left of the divider, so it starts hidden.
+  icons to the left of the thin divider line, then choose **Hide Icons**. Tribar remembers
+  where the divider sits. A newly installed app's icon appears at the far left, so it starts
+  hidden.
+
+### Updates
+
+- Tribar checks for a new version shortly after it starts and every six hours after that.
+  When there is one, a window shows what is new, with **Install and Restart**, **Later** and
+  **Skip This Version**.
+- Install and Restart downloads the new disk image, checks it, replaces the app and reopens
+  it. Your permissions and settings carry over.
+- **What's New** (Settings › General, or right-click the taskbar) shows the release notes
+  for the version you are running. It also opens by itself after an update.
+- Switch automatic checks off in Settings › General. **Check Now** is always available there.
+
+Before replacing anything, the updater checks the download's size and SHA-256 against the
+values GitHub publishes for the release, the app's identifier and version, and that its code
+signature is intact. Updates are not signed with a private key of their own, so they are as
+trustworthy as the GitHub repository they come from.
 
 ## Known limits
 
@@ -91,6 +108,11 @@ Scripts/package.sh 0.1.0
 ```
 
 `Scripts/package.sh` writes `dist/Tribar.app` and `dist/Tribar-<version>.dmg`.
+
+To publish a version: add a `## <version>` section to `CHANGELOG.md`, then push a tag named
+`v<version>`. CI builds, tests on every supported system, and creates the GitHub release with
+the DMG and that section as its notes. Installed copies pick it up from there.
+
 `Scripts/smoke.sh dist/Tribar.app out/` runs the end-to-end test: it opens real windows,
 drives the app with real key presses and checks what it reports. The test needs Accessibility
 for the terminal that runs it. CI runs both on macOS 15 (Apple silicon and Intel), 26 and 27 for every push.
