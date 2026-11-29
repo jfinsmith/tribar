@@ -52,7 +52,6 @@ struct MenuBarDropdownView: View {
         }
         .padding(12)
         .frame(width: Self.width)
-        .tribarGlass(cornerRadius: 18)
         .onExitCommand { model.onDismiss?() }
         .onAppear { searchFocused = true }
     }

@@ -57,22 +57,28 @@ public final class SwitcherController {
 
     public var isListening: Bool { tap.isRunning }
 
+    private static let replacedKey = "systemSwitcherReplaced"
+
     /// Call after the shortcut setting changes.
     public func applyShortcut() {
         if settings.switcherShortcut == .commandTab, tap.isRunning {
             PrivateAPI.setSymbolicHotKey(1, enabled: false)
             PrivateAPI.setSymbolicHotKey(2, enabled: false)
             replacedSystemSwitcher = true
+            UserDefaults.standard.set(true, forKey: Self.replacedKey)
         } else {
             restoreSystemSwitcher()
         }
     }
 
+    /// Turns the system's Command-Tab back on. Also covers a previous run that ended without
+    /// the chance to do so.
     private func restoreSystemSwitcher() {
-        guard replacedSystemSwitcher else { return }
+        guard replacedSystemSwitcher || UserDefaults.standard.bool(forKey: Self.replacedKey) else { return }
         PrivateAPI.setSymbolicHotKey(1, enabled: true)
         PrivateAPI.setSymbolicHotKey(2, enabled: true)
         replacedSystemSwitcher = false
+        UserDefaults.standard.set(false, forKey: Self.replacedKey)
     }
 
     // MARK: Keyboard
@@ -129,6 +135,7 @@ public final class SwitcherController {
         model.windows = windows
         model.selection = SwitcherLogic.initialSelection(count: windows.count, reverse: reverse)
         model.layout = SwitcherLayout.compute(count: windows.count, screen: screen.visibleFrame.size)
+        thumbnails.prune(keeping: Set(registry.windows.map(\.id)))
         thumbnails.refresh(windows.map(\.id))
 
         showWork?.cancel()
@@ -226,7 +233,7 @@ public final class SwitcherController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hasShadow = true
         let host = FirstMouseHostingView(rootView: SwitcherView(model: model, thumbnails: thumbnails))
-        panel.contentView = host
+        panel.contentView = GlassSurface.make(content: host, cornerRadius: 28)
         return panel
     }
 
@@ -243,8 +250,13 @@ public final class SwitcherController {
         if panel == nil { panel = makePanel() }
         position(on: screen)
         mouseAtShow = NSEvent.mouseLocation
+        panel?.alphaValue = 0
         panel?.orderFrontRegardless()
         panel?.makeKey()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            panel?.animator().alphaValue = 1
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isActive else { return }
             self.model.shown = true

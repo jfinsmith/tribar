@@ -1,34 +1,39 @@
 import SwiftUI
 import AppKit
 
-/// The older blur material, used before macOS 26 and as the fallback for Liquid Glass.
-struct VisualEffectBackground: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .hudWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = material
-    }
-}
-
-extension View {
-    /// One background for every Tribar surface: Liquid Glass on macOS 26 and later, blur before.
-    @ViewBuilder
-    func tribarGlass(cornerRadius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+/// One background for every Tribar surface: Liquid Glass on macOS 26 and later, and the
+/// behind-window blur before that. Both sample what is behind the panel, which a SwiftUI
+/// material inside a transparent window does not.
+enum GlassSurface {
+    static func make(content: NSView, cornerRadius: CGFloat) -> NSView {
+        content.autoresizingMask = [.width, .height]
         if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
-        } else {
-            self.background(VisualEffectBackground().clipShape(shape))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            glass.contentView = content
+            return glass
         }
+        let effect = NSVisualEffectView()
+        effect.material = .popover
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        if cornerRadius > 0 { effect.maskImage = roundedMask(radius: cornerRadius) }
+        content.frame = effect.bounds
+        effect.addSubview(content)
+        return effect
+    }
+
+    /// A stretchable rounded rectangle, the documented way to round a visual effect view.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 }
 

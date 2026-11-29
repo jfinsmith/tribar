@@ -133,7 +133,8 @@ public final class TaskbarController {
         let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         let panel = TaskbarPanel(level: level)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        panel.contentView = FirstMouseHostingView(rootView: TaskbarView(model: model))
+        panel.contentView = GlassSurface.make(content: FirstMouseHostingView(rootView: TaskbarView(model: model)),
+                                              cornerRadius: 0)
 
         model.onActivate = { [weak self] item in self?.activate(item) }
         model.onClose = { [weak self] item in self?.registry.close(item.id) }
@@ -272,7 +273,7 @@ public final class TaskbarController {
             previewPanel = panel
         }
         guard let preview = previewPanel else { return }
-        preview.contentView = host
+        preview.contentView = GlassSurface.make(content: host, cornerRadius: 16)
         var x = bar.frame.minX + buttonFrame.midX - size.width / 2
         x = min(max(bar.frame.minX + 8, x), bar.frame.maxX - size.width - 8)
         preview.setFrame(NSRect(x: x, y: bar.frame.maxY + 8, width: size.width, height: size.height), display: true)

@@ -30,9 +30,7 @@ struct SwitcherView: View {
         }
         .padding(SwitcherLayout.padding)
         .frame(width: layout.panel.width, height: layout.panel.height)
-        .tribarGlass(cornerRadius: 28)
-        .scaleEffect(model.shown ? 1 : 0.95)
-        .opacity(model.shown ? 1 : 0)
+        .scaleEffect(model.shown ? 1 : 0.96)
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.shown)
     }
 }

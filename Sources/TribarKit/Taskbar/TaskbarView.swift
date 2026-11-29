@@ -67,7 +67,6 @@ struct TaskbarView: View {
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
-        .tribarGlass(cornerRadius: 0)
         .coordinateSpace(name: "taskbar")
         .onPreferenceChange(ButtonFrameKey.self) { model.frames = $0 }
         .contextMenu {
@@ -211,6 +210,5 @@ struct TaskbarPreviewView: View {
             .frame(maxWidth: 240)
         }
         .padding(12)
-        .tribarGlass(cornerRadius: 16)
     }
 }

@@ -15,6 +15,7 @@ public final class MenuBarController: NSObject {
     private var countItem: NSStatusItem?
     private var dividerItem: NSStatusItem?
     private var panel: OverlayPanel?
+    private var dropdownHost: NSView?
     private var scanTimer: Timer?
     private var dismissMonitor: Any?
     private var rehideMonitor: Any?
@@ -312,7 +313,9 @@ public final class MenuBarController: NSObject {
             let panel = OverlayPanel(level: .popUpMenu, allowsKey: true)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             panel.hasShadow = true
-            panel.contentView = FirstMouseHostingView(rootView: MenuBarDropdownView(model: model))
+            let host = FirstMouseHostingView(rootView: MenuBarDropdownView(model: model))
+            panel.contentView = GlassSurface.make(content: host, cornerRadius: 18)
+            dropdownHost = host
             self.panel = panel
         }
         model.query = ""
@@ -333,7 +336,7 @@ public final class MenuBarController: NSObject {
     }
 
     private func sizeDropdown(anchor: NSRect? = nil) {
-        guard let panel, let host = panel.contentView else { return }
+        guard let panel, let host = dropdownHost else { return }
         let anchor = anchor ?? countItem?.button?.window?.frame ?? panel.frame
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
