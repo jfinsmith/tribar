@@ -10,4 +10,4 @@ Runs on macOS 14 and later, Apple silicon and Intel. See the README for how to u
 
 **How it was tested**
 
-Every build runs unit tests and an end-to-end test on macOS 15, 26 and 27 that opens real windows, drives the app with real key presses and checks the results. It has not yet been run on a physical Mac, with more than one display, or on a MacBook with a notch.
+Every build runs unit tests and an end-to-end test on macOS 15 (Apple silicon and Intel), 26 and 27 that opens real windows, drives the app with real key presses and checks the results. It has not yet been run on a physical Mac, with more than one display, or on a MacBook with a notch.

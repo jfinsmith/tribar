@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, xcode-27]
+        os: [macos-15, macos-15-intel, macos-26, xcode-27]
         # A manual run repeats the test three times per system to catch intermittent failures.
         pass: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[1, 2, 3]' || '[1]') }}
     runs-on: ${{ matrix.os }}

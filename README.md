@@ -77,7 +77,7 @@ How icons are hidden depends on the macOS version, because macOS 27 changed the 
   so the switcher shortcut does nothing until you leave the field.
 - Icons of Apple's own controls (Wi-Fi, Sound and so on) are hidden from System Settings ›
   Menu Bar on macOS 27, not from Tribar.
-- Tested by automation on macOS 15, 26 and 27 with one display. Multiple displays, the
+- Tested by automation on macOS 15 (Apple silicon and Intel), 26 and 27 with one display. Multiple displays, the
   notch and Stage Manager are handled in code but have not been tested on real hardware.
 
 ## Build and test
@@ -93,7 +93,7 @@ Scripts/package.sh 0.1.0
 `Scripts/package.sh` writes `dist/Tribar.app` and `dist/Tribar-<version>.dmg`.
 `Scripts/smoke.sh dist/Tribar.app out/` runs the end-to-end test: it opens real windows,
 drives the app with real key presses and checks what it reports. The test needs Accessibility
-for the terminal that runs it. CI runs both on macOS 15, 26 and 27 for every push.
+for the terminal that runs it. CI runs both on macOS 15 (Apple silicon and Intel), 26 and 27 for every push.
 
 ## How it is put together
 
