@@ -43,17 +43,19 @@ public enum TaskbarLogic {
 
     /// Where a window should end up so it does not sit under the bar. Returns nil when the
     /// window is already clear or belongs to another display. All rectangles use top-left
-    /// global coordinates; `barTop` is the y of the bar's upper edge.
-    public static func clearedFrame(for window: CGRect, screenFrame: CGRect, barTop: CGFloat,
-                                    minimumHeight: CGFloat = 160) -> CGRect? {
+    /// global coordinates; `barTop` is the y of the bar's upper edge and `usableTop` the y
+    /// just below the menu bar. With `preferMoving`, the window keeps its size and slides up,
+    /// which is the fallback for windows that refuse to shrink.
+    public static func clearedFrame(for window: CGRect, screenFrame: CGRect, barTop: CGFloat, usableTop: CGFloat,
+                                    preferMoving: Bool = false, minimumHeight: CGFloat = 160) -> CGRect? {
         let center = CGPoint(x: window.midX, y: window.midY)
         guard screenFrame.contains(center), window.maxY > barTop + 1, window.minY < barTop else { return nil }
         let shrunk = barTop - window.minY
-        if shrunk >= minimumHeight {
+        if !preferMoving, shrunk >= minimumHeight {
             return CGRect(x: window.minX, y: window.minY, width: window.width, height: shrunk)
         }
-        // Too small to shrink: slide it up, but never above the top of the display.
-        let y = max(screenFrame.minY, barTop - window.height)
+        // Slide it up, but never above the menu bar.
+        let y = max(usableTop, barTop - window.height)
         return CGRect(x: window.minX, y: y, width: window.width, height: min(window.height, barTop - y))
     }
 }

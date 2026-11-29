@@ -22,6 +22,7 @@ public final class TaskbarController {
         let panel: TaskbarPanel
         let model: TaskbarModel
         var screenFrame: CGRect // top-left global coordinates
+        var usableTop: CGFloat // y just below the menu bar, top-left global coordinates
         var isMain: Bool
     }
 
@@ -120,6 +121,7 @@ public final class TaskbarController {
             let frame = NSRect(x: screen.frame.minX, y: bottom, width: screen.frame.width, height: TaskbarView.height)
             bars[index].panel.setFrame(frame, display: true)
             bars[index].screenFrame = ScreenGeometry.topLeftRect(fromCocoa: screen.frame)
+            bars[index].usableTop = ScreenGeometry.topLeftRect(fromCocoa: screen.visibleFrame).minY
             bars[index].isMain = index == 0
             bars[index].panel.orderFrontRegardless()
         }
@@ -152,7 +154,7 @@ public final class TaskbarController {
             guard let item = model?.item(at: point) else { return }
             self?.registry.close(item.id)
         }
-        return Bar(panel: panel, model: model, screenFrame: .zero, isMain: false)
+        return Bar(panel: panel, model: model, screenFrame: .zero, usableTop: 0, isMain: false)
     }
 
     /// Recomputes every bar's buttons from the registry.
@@ -220,19 +222,22 @@ public final class TaskbarController {
             guard let bar = bars.first(where: { $0.screenFrame.contains(CGPoint(x: window.frame.midX, y: window.frame.midY)) }),
                   bar.panel.isVisible else { continue }
             let barTop = ScreenGeometry.topLeftRect(fromCocoa: bar.panel.frame).minY
-            guard let target = TaskbarLogic.clearedFrame(for: window.frame, screenFrame: bar.screenFrame, barTop: barTop) else {
+            if nudgeFrames[window.id] != window.frame {
+                // The window moved or changed since the last try, so start over.
+                nudgeAttempts[window.id] = 0
+            }
+            let attempts = nudgeAttempts[window.id] ?? 0
+            // First try shrinking; a window that comes back unchanged cannot be resized, so move it.
+            guard let target = TaskbarLogic.clearedFrame(for: window.frame, screenFrame: bar.screenFrame, barTop: barTop,
+                                                         usableTop: bar.usableTop, preferMoving: attempts >= 1) else {
                 nudgeAttempts[window.id] = nil
                 nudgeFrames[window.id] = nil
                 continue
             }
-            if nudgeFrames[window.id] != window.frame {
-                nudgeAttempts[window.id] = 0
-            }
-            let attempts = nudgeAttempts[window.id] ?? 0
             guard attempts < 3 else { continue }
             nudgeAttempts[window.id] = attempts + 1
             nudgeFrames[window.id] = window.frame
-            registry.setFrame(window.id, target)
+            registry.setFrame(window.id, target, resize: attempts == 0)
         }
     }
 

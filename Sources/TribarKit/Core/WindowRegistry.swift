@@ -264,9 +264,11 @@ public final class WindowRegistry: ObservableObject {
         observers[pid] = observer
     }
 
-    fileprivate func handleNotification() {
-        // Delivered on the main run loop.
-        scheduleRefresh()
+    fileprivate func handleNotification(_ name: String) {
+        // Delivered on the main run loop. Dragging a window sends a stream of move and resize
+        // notices, so those are coalesced over a longer interval.
+        let isGeometry = name == kAXWindowMovedNotification || name == kAXWindowResizedNotification
+        scheduleRefresh(after: isGeometry ? 0.3 : 0.06)
     }
 
     // MARK: Actions
@@ -323,13 +325,14 @@ public final class WindowRegistry: ObservableObject {
         scheduleRefresh(after: 0.4)
     }
 
-    /// Moves and resizes a window. `frame` uses top-left global coordinates.
-    public func setFrame(_ id: UInt32, _ frame: CGRect) {
+    /// Moves a window, and resizes it unless `resize` is false. `frame` uses top-left global coordinates.
+    public func setFrame(_ id: UInt32, _ frame: CGRect, resize: Bool = true) {
         queue.async {
             guard let element = self.elements[id] else { return }
-            element.set(size: frame.size)
+            if resize { element.set(size: frame.size) }
             element.set(position: frame.origin)
-            element.set(size: frame.size)
+            if resize { element.set(size: frame.size) }
+            DispatchQueue.main.async { self.scheduleRefresh(after: 0.25) }
         }
     }
 }
@@ -338,5 +341,5 @@ private func registryObserverCallback(_ observer: AXObserver, _ element: AXUIEle
                                       _ notification: CFString, _ context: UnsafeMutableRawPointer?) {
     guard let context else { return }
     let registry = Unmanaged<WindowRegistry>.fromOpaque(context).takeUnretainedValue()
-    registry.handleNotification()
+    registry.handleNotification(notification as String)
 }

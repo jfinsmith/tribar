@@ -2,47 +2,59 @@ import AppKit
 import SwiftUI
 
 /// The menu bar module: a button that shows how many icons are hidden and drops down a list
-/// of them. On macOS 26 and earlier, icons left of a divider are hidden by widening it.
+/// of them. Clicking a name opens that icon's own menu.
+///
+/// Two ways of hiding sit behind the same button, chosen by macOS version (`MenuBarMode`).
 public final class MenuBarController: NSObject {
     private let settings: Settings
     private let model = MenuBarModel()
     private let queue = DispatchQueue(label: "tribar.menubar", qos: .userInitiated)
     private let ownPID = getpid()
+    public let mode: MenuBarMode
 
     private var countItem: NSStatusItem?
     private var dividerItem: NSStatusItem?
     private var panel: OverlayPanel?
     private var scanTimer: Timer?
     private var dismissMonitor: Any?
-    private var collapseMonitor: Any?
-    private var collapseTimer: Timer?
+    private var rehideMonitor: Any?
+    private var rehideTimer: Timer?
+    private var rehideAction: (() -> Void)?
     private var notificationTokens: [NSObjectProtocol] = []
     private var elements: [String: AXUIElement] = [:]
+    private var tracked: [AllowList.Entry] = []
     private var scanning = false
     private var started = false
 
     public private(set) var entries: [MenuBarEntry] = []
     public private(set) var hidden: [MenuBarEntry] = []
+    /// Divider mode: whether the icons left of the divider are pushed off screen.
     public private(set) var collapsed = false
     public var openSettings: (() -> Void)?
 
-    /// The divider trick stopped working in macOS 27, where one system process lays out the bar.
-    public static var legacyHidingSupported: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27
+    private static let hiddenAppsKey = "menuBarHiddenApps"
+    /// System switches mode: the apps the user chose to hide.
+    private var hiddenApps: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.hiddenAppsKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: Self.hiddenAppsKey) }
     }
 
-    public init(settings: Settings = .shared) {
+    public init(settings: Settings = .shared, mode: MenuBarMode = .current) {
         self.settings = settings
+        self.mode = mode
         super.init()
+        model.mode = mode
         model.onActivate = { [weak self] entry in self?.activate(entry) }
+        model.onHide = { [weak self] entry in self?.hide(entry) }
+        model.onShow = { [weak self] entry in self?.show(entry) }
         model.onToggleShowAll = { [weak self] in self?.toggleShowAll() }
+        model.onRequestAccess = { [weak self] in self?.requestAccess() }
         model.onSettings = { [weak self] in
             self?.closeDropdown()
             self?.openSettings?()
         }
         model.onQuit = { NSApp.terminate(nil) }
         model.onDismiss = { [weak self] in self?.closeDropdown() }
-        model.supported = Self.legacyHidingSupported
     }
 
     // MARK: Lifecycle
@@ -62,7 +74,8 @@ public final class MenuBarController: NSObject {
         count.button?.setAccessibilityLabel("Tribar hidden icons")
         countItem = count
 
-        if Self.legacyHidingSupported {
+        switch mode {
+        case .divider:
             let divider = NSStatusBar.system.statusItem(withLength: Self.expandedDividerLength)
             divider.autosaveName = "TribarDivider"
             divider.isVisible = true
@@ -70,6 +83,10 @@ public final class MenuBarController: NSObject {
             divider.button?.setAccessibilityLabel("Tribar divider")
             dividerItem = divider
             setCollapsed(true)
+        case .systemSwitches:
+            MenuBarSwitches.restoreAccess()
+            model.needsAccess = !MenuBarSwitches.hasAccess
+            applyHiddenApps(allowed: false)
         }
         updateCountButton()
 
@@ -90,11 +107,12 @@ public final class MenuBarController: NSObject {
         scanSoon()
     }
 
+    /// Stops the module and gives every hidden icon back.
     public func stop() {
         guard started else { return }
         started = false
         closeDropdown()
-        disarmAutoCollapse()
+        disarmRehide()
         scanTimer?.invalidate()
         scanTimer = nil
         notificationTokens.forEach {
@@ -102,7 +120,7 @@ public final class MenuBarController: NSObject {
             NSWorkspace.shared.notificationCenter.removeObserver($0)
         }
         notificationTokens.removeAll()
-        // Give the icons back before the items go away.
+        if mode == .systemSwitches { applyHiddenApps(allowed: true) }
         if let dividerItem {
             dividerItem.length = Self.expandedDividerLength
             NSStatusBar.system.removeStatusItem(dividerItem)
@@ -112,7 +130,7 @@ public final class MenuBarController: NSObject {
         countItem = nil
     }
 
-    // MARK: Hiding
+    // MARK: Divider mode
 
     private static let expandedDividerLength: CGFloat = 12
 
@@ -129,9 +147,55 @@ public final class MenuBarController: NSObject {
     }
 
     private func toggleShowAll() {
-        disarmAutoCollapse()
+        guard mode == .divider else { return }
+        disarmRehide()
         setCollapsed(!collapsed)
         scanSoon(after: 0.4)
+    }
+
+    // MARK: System switches mode
+
+    private func applyHiddenApps(allowed: Bool) {
+        guard MenuBarSwitches.hasAccess else { return }
+        for key in hiddenApps {
+            MenuBarSwitches.set(allowed, for: [key])
+        }
+    }
+
+    private func requestAccess() {
+        closeDropdown()
+        MenuBarSwitches.requestAccess { [weak self] granted in
+            guard let self else { return }
+            self.model.needsAccess = !granted
+            if granted { self.applyHiddenApps(allowed: false) }
+            self.scan()
+        }
+    }
+
+    /// Hides every icon of the entry's app, and remembers the choice.
+    public func hide(_ entry: MenuBarEntry) {
+        guard mode == .systemSwitches, let key = entry.appKey else { return }
+        switch MenuBarSwitches.set(false, for: entry.identities) {
+        case .done:
+            hiddenApps.insert(key)
+            model.notice = nil
+        case .untracked:
+            model.notice = "macOS has not listed \(entry.appName) yet. Open System Settings › Menu Bar once, then try again."
+        case .noAccess:
+            model.needsAccess = true
+        }
+        classify()
+        scanSoon(after: 1.2)
+    }
+
+    /// Puts the entry's app back in the menu bar for good.
+    public func show(_ entry: MenuBarEntry) {
+        guard mode == .systemSwitches, let key = entry.appKey else { return }
+        disarmRehide()
+        MenuBarSwitches.set(true, for: entry.identities)
+        hiddenApps.remove(key)
+        classify()
+        scanSoon(after: 1.2)
     }
 
     // MARK: Scanning
@@ -148,15 +212,19 @@ public final class MenuBarController: NSObject {
         }
         scanning = true
         let apps = NSWorkspace.shared.runningApplications.map {
-            (pid: $0.processIdentifier, name: $0.localizedName ?? "", bundleID: $0.bundleIdentifier)
+            MenuBarApp(pid: $0.processIdentifier, name: $0.localizedName ?? "", bundleID: $0.bundleIdentifier,
+                       executablePath: $0.executableURL?.path)
         }
         let ownPID = self.ownPID
+        let readSwitches = mode == .systemSwitches
         queue.async {
             let result = MenuBarScanner.scan(apps: apps, ownPID: ownPID)
+            let tracked = readSwitches ? MenuBarSwitches.entries() : []
             DispatchQueue.main.async {
                 self.scanning = false
                 self.entries = result.entries
                 self.elements = result.elements
+                self.tracked = tracked
                 self.classify()
                 completion?()
             }
@@ -164,12 +232,25 @@ public final class MenuBarController: NSObject {
     }
 
     private func classify() {
-        if let dividerFrame = dividerItem?.button?.window?.frame {
-            hidden = MenuBarLogic.hidden(entries, dividerMinX: dividerFrame.minX)
-        } else {
-            hidden = []
+        var hideable: [MenuBarEntry] = []
+        switch mode {
+        case .divider:
+            if let dividerFrame = dividerItem?.button?.window?.frame {
+                hidden = MenuBarLogic.hidden(entries, dividerMinX: dividerFrame.minX)
+            } else {
+                hidden = []
+            }
+        case .systemSwitches:
+            model.needsAccess = !MenuBarSwitches.hasAccess
+            let hiddenApps = self.hiddenApps
+            let tracked = self.tracked
+            hidden = MenuBarLogic.hidden(entries, hiddenApps: hiddenApps)
+            hideable = MenuBarLogic.hideable(entries, hiddenApps: hiddenApps) { entry in
+                !AllowList.switching(entry.identities, in: tracked).isEmpty
+            }
         }
         if model.hidden != hidden { model.hidden = hidden }
+        if model.hideable != hideable { model.hideable = hideable }
         updateCountButton()
         if panel?.isVisible == true { sizeDropdown() }
     }
@@ -235,6 +316,7 @@ public final class MenuBarController: NSObject {
             self.panel = panel
         }
         model.query = ""
+        model.notice = nil
         sizeDropdown(anchor: buttonWindow.frame)
         panel?.orderFrontRegardless()
         panel?.makeKey()
@@ -264,69 +346,119 @@ public final class MenuBarController: NSObject {
 
     // MARK: Opening a hidden icon
 
-    /// Brings the hidden icons back, presses the chosen one so its own menu opens in place,
-    /// then hides the icons again once the user clicks elsewhere.
+    /// Brings the hidden icon back, presses it so its own menu opens in place, then hides it
+    /// again once the user clicks elsewhere.
     public func activate(_ entry: MenuBarEntry) {
         closeDropdown()
         guard let element = elements[entry.id] else { return }
-        let shouldRecollapse = collapsed
-        if collapsed { setCollapsed(false) }
+        disarmRehide()
+
+        let rehide: (() -> Void)?
+        switch mode {
+        case .divider:
+            let wasCollapsed = collapsed
+            if collapsed { setCollapsed(false) }
+            rehide = wasCollapsed ? { [weak self] in self?.setCollapsed(true) } : nil
+        case .systemSwitches:
+            let identities = entry.identities
+            MenuBarSwitches.set(true, for: identities)
+            rehide = { [weak self] in
+                guard let self, let key = entry.appKey, self.hiddenApps.contains(key) else { return }
+                MenuBarSwitches.set(false, for: identities)
+            }
+        }
+
+        let waitsForSystem = mode == .systemSwitches
         queue.async {
+            if waitsForSystem {
+                // The system redraws the menu bar within about a second of the switch.
+                usleep(1_000_000)
+            }
             let deadline = Date().addingTimeInterval(1.2)
             var frame = element.frame
-            while Date() < deadline, (frame?.minX ?? -1) < 0 {
+            while Date() < deadline, !Self.isOnScreen(frame) {
                 usleep(40_000)
                 frame = element.frame
             }
             usleep(120_000)
-            AXUIElementSetMessagingTimeout(element, 1.0)
-            let status = element.performRaw(kAXPressAction)
-            // A menu that opens keeps its app busy, so a timeout here still means it worked.
-            let unsupported = status == .actionUnsupported || status == .attributeUnsupported
-                || status == .notImplemented || status == .failure
-            if unsupported, let frame = element.frame {
-                Self.click(at: CGPoint(x: frame.midX, y: frame.midY))
-            }
+            Self.press(element, pid: entry.pid)
             DispatchQueue.main.async {
-                if shouldRecollapse { self.armAutoCollapse(for: entry.pid) }
+                if let rehide { self.armRehide(for: entry.pid, action: rehide) }
                 self.scanSoon(after: 0.3)
             }
         }
     }
 
-    private static func click(at point: CGPoint) {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left)
-        let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
-        down?.post(tap: .cghidEventTap)
-        usleep(30_000)
-        up?.post(tap: .cghidEventTap)
+    private static func isOnScreen(_ frame: CGRect?) -> Bool {
+        guard let frame, frame.width > 1 else { return false }
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        return NSScreen.screens.contains { ScreenGeometry.topLeftRect(fromCocoa: $0.frame).contains(center) }
     }
 
-    private func armAutoCollapse(for pid: Int32) {
-        disarmAutoCollapse()
-        collapseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+    /// Presses a menu bar icon through Accessibility. If nothing opens, falls back to a real
+    /// click, which some icons (SwiftUI ones, for example) insist on.
+    private static func press(_ element: AXUIElement, pid: Int32) {
+        let before = overlayWindows(of: pid)
+        AXUIElementSetMessagingTimeout(element, 1.0)
+        _ = element.performRaw(kAXPressAction)
+        let deadline = Date().addingTimeInterval(0.7)
+        while Date() < deadline {
+            if !overlayWindows(of: pid).subtracting(before).isEmpty { return }
+            usleep(50_000)
+        }
+        guard let frame = element.frame, isOnScreen(frame) else { return }
+        click(at: CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// The ids of the on-screen windows an app has, used to notice a menu or popover opening.
+    private static func overlayWindows(of pid: Int32) -> Set<UInt32> {
+        let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        return Set(windows.compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? Int32) == pid else { return nil }
+            return window[kCGWindowNumber as String] as? UInt32
+        })
+    }
+
+    private static func click(at point: CGPoint) {
+        let original = CGEvent(source: nil)?.location
+        let source = CGEventSource(stateID: .hidSystemState)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.post(tap: .cghidEventTap)
+            usleep(30_000)
+        }
+        if let original { CGWarpMouseCursorPosition(original) }
+    }
+
+    /// Hides the icons again once the user clicks away from the menu bar and from whatever the
+    /// icon opened, or after half a minute.
+    private func armRehide(for pid: Int32, action: @escaping () -> Void) {
+        disarmRehide()
+        rehideAction = action
+        rehideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             guard let self else { return }
             let mouse = NSEvent.mouseLocation
             if Self.isInMenuBar(mouse) || Self.isInsideOverlayWindow(of: pid, at: mouse) { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.finishAutoCollapse() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.finishRehide() }
         }
-        let timer = Timer(timeInterval: 30, repeats: false) { [weak self] _ in self?.finishAutoCollapse() }
+        let timer = Timer(timeInterval: 30, repeats: false) { [weak self] _ in self?.finishRehide() }
         RunLoop.main.add(timer, forMode: .common)
-        collapseTimer = timer
+        rehideTimer = timer
     }
 
-    private func disarmAutoCollapse() {
-        if let collapseMonitor { NSEvent.removeMonitor(collapseMonitor) }
-        collapseMonitor = nil
-        collapseTimer?.invalidate()
-        collapseTimer = nil
+    private func disarmRehide() {
+        if let rehideMonitor { NSEvent.removeMonitor(rehideMonitor) }
+        rehideMonitor = nil
+        rehideTimer?.invalidate()
+        rehideTimer = nil
+        rehideAction = nil
     }
 
-    private func finishAutoCollapse() {
-        guard collapseMonitor != nil || collapseTimer != nil else { return }
-        disarmAutoCollapse()
-        setCollapsed(true)
+    private func finishRehide() {
+        guard let action = rehideAction else { return }
+        disarmRehide()
+        action()
         scanSoon(after: 0.4)
     }
 
@@ -354,11 +486,15 @@ public final class MenuBarController: NSObject {
 
     public var state: [String: Any] {
         [
-            "supported": Self.legacyHidingSupported,
+            "mode": mode.rawValue,
             "collapsed": collapsed,
+            "needsAccess": model.needsAccess,
             "count": hidden.count,
             "hidden": hidden.map(\.label),
+            "hideable": model.hideable.map(\.label),
             "all": entries.map { "\($0.label) @\(Int($0.frame.minX))" },
+            "tracked": tracked.map { "\($0.key)=\($0.isAllowed)" },
+            "notice": model.notice ?? "",
             "dropdownOpen": isDropdownOpen,
             "countFrame": countItem?.button?.window.map { NSStringFromRect($0.frame) } ?? "",
             "dividerFrame": dividerItem?.button?.window.map { NSStringFromRect($0.frame) } ?? "",
@@ -371,8 +507,25 @@ public final class MenuBarController: NSObject {
         return true
     }
 
+    public func hideEntry(matching text: String) -> Bool {
+        guard let entry = entries.first(where: { $0.label.localizedCaseInsensitiveContains(text) }) else { return false }
+        hide(entry)
+        return true
+    }
+
+    public func showEntry(matching text: String) -> Bool {
+        guard let entry = hidden.first(where: { $0.label.localizedCaseInsensitiveContains(text) }) else { return false }
+        show(entry)
+        return true
+    }
+
     public func setShowAll(_ showAll: Bool) {
-        guard collapsed == showAll else { return }
+        guard mode == .divider, collapsed == showAll else { return }
         toggleShowAll()
+    }
+
+    /// Fires the pending re-hide now, as a click elsewhere would.
+    public func finishRehideNow() {
+        finishRehide()
     }
 }

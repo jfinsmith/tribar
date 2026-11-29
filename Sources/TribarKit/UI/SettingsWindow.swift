@@ -144,10 +144,11 @@ private struct MenuBarPane: View {
         Form {
             Section("Count button") {
                 Toggle("Show the count button in the menu bar", isOn: $settings.menuBarEnabled)
-                if MenuBarController.legacyHidingSupported {
+                switch MenuBarMode.current {
+                case .divider:
                     Note("The button shows how many icons are hidden. Click it for the list, then click an icon's name to open it. To choose what is hidden: click the button, choose Show All Icons, then hold ⌘ and drag icons to the left of the thin divider line.")
-                } else {
-                    Note("Hiding icons on this version of macOS is not available in this build yet.")
+                case .systemSwitches:
+                    Note("The button shows how many icons are hidden. Click it for the list, then click an icon's name to open it. The same list lets you hide and show each app's icon. Hiding uses macOS's own “Allow in the Menu Bar” switches, so Focus and the camera and microphone indicators stay visible. Quitting Tribar brings every icon back.")
                 }
             }
         }

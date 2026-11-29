@@ -38,6 +38,9 @@ final class TestHooks: NSObject {
         case "menubar-show-all": app.menuBar?.setShowAll(true)
         case "menubar-hide": app.menuBar?.setShowAll(false)
         case "menubar-activate": _ = app.menuBar?.activateEntry(matching: argument)
+        case "menubar-hide-app": _ = app.menuBar?.hideEntry(matching: argument)
+        case "menubar-show-app": _ = app.menuBar?.showEntry(matching: argument)
+        case "menubar-rehide": app.menuBar?.finishRehideNow()
         case "settings": SettingsWindow.shared.show(tab: SettingsTab(rawValue: argument))
         case "set":
             let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)

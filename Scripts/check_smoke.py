@@ -91,11 +91,13 @@ if focus and minimized and restored:
     calc = [w for w in restored["registry"]["windows"] if w["app"] == "Calculator"]
     check("clicking again restores", bool(calc) and not calc[0]["minimized"], str(calc))
 
+initial = load("09a-menubar-initial")
 hidden = load("09-menubar-hidden")
 dropdown = load("10-menubar-dropdown")
 activated = load("11-menubar-activated")
 rehidden = load("12-menubar-rehidden")
-if hidden and hidden.get("menubar", {}).get("supported"):
+mode = (initial or {}).get("menubar", {}).get("mode", "")
+if mode == "divider" and hidden:
     mb = hidden["menubar"]
     labels = " ".join(mb["hidden"])
     check("count button counts the hidden icons", mb["count"] >= 2, str(mb))
@@ -108,8 +110,30 @@ if hidden and hidden.get("menubar", {}).get("supported"):
         check("only the chosen icon was opened", "Bravo" not in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
     if rehidden:
         check("icons hide again", rehidden["menubar"]["collapsed"] and rehidden["menubar"]["count"] >= 2, str(rehidden["menubar"]))
-elif hidden:
-    print(f"note: menu bar hiding is not supported on macOS {major}; hiding checks skipped")
+elif mode == "systemSwitches" and initial and hidden:
+    first = initial["menubar"]
+    check("menu bar switches are readable", not first["needsAccess"], str(first))
+    check("both icons can be hidden", sum("Fixture" in label for label in first["hideable"]) >= 2, str(first))
+    check("nothing is hidden at first", first["count"] == 0, str(first["hidden"]))
+    mb = hidden["menubar"]
+    check("hiding an app raises the count", mb["count"] == 1 and "Alpha" in " ".join(mb["hidden"]), str(mb))
+    check("the hidden app left the list of visible ones", not any("Alpha" in label for label in mb["hideable"]), str(mb["hideable"]))
+    check("macOS switch is off for the hidden app", "app.tribar.fixture.alpha=False" in read("allowlist-hidden.txt"), read("allowlist-hidden.txt"))
+    if dropdown:
+        check("dropdown opens", dropdown["menubar"]["dropdownOpen"])
+    if activated:
+        check("choosing a hidden icon opens its own menu", "Alpha" in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+        check("only the chosen icon was opened", "Bravo" not in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+    if rehidden:
+        check("the icon hides again afterwards", rehidden["menubar"]["count"] == 1, str(rehidden["menubar"]))
+    shown = load("12b-menubar-shown")
+    if shown:
+        check("showing an app lowers the count", shown["menubar"]["count"] == 0, str(shown["menubar"]))
+    check("an app is hidden before quitting", "app.tribar.fixture.bravo=False" in read("allowlist-before-quit.txt"), read("allowlist-before-quit.txt"))
+    check("quitting brings hidden icons back", "app.tribar.fixture.bravo=True" in read("allowlist-after-quit.txt")
+          and "app.tribar.fixture.alpha=True" in read("allowlist-after-quit.txt"), read("allowlist-after-quit.txt"))
+else:
+    failures.append(f"menu bar: no usable state (mode={mode!r})")
 
 settings = load("13-settings")
 if settings:

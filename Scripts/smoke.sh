@@ -18,6 +18,13 @@ defaults delete app.tribar.Tribar >/dev/null 2>&1 || true
 rm -f /tmp/tribar-fixture-*-opened
 "$BIN" --version
 
+# A wallpaper makes the glass surfaces visible in screenshots. Best effort only.
+WALLPAPER="$(ls "/System/Library/Desktop Pictures/"*.heic 2>/dev/null | head -1)"
+if [ -n "$WALLPAPER" ]; then
+    ( osascript -e "tell application \"System Events\" to tell every desktop to set picture to \"$WALLPAPER\"" >/dev/null 2>&1 & 
+      WP=$!; sleep 8; kill $WP 2>/dev/null ) || true
+fi
+
 echo "alpha" > /tmp/tribar-alpha.txt
 echo "beta" > /tmp/tribar-beta.txt
 open -a TextEdit /tmp/tribar-alpha.txt /tmp/tribar-beta.txt
@@ -67,33 +74,88 @@ cmd taskbar-activate Calculator
 sleep 1.5
 dump 08-taskbar-restored
 
-# Menu bar: two stand-in icons from other processes, started after Tribar so they land left of the divider.
-"$BIN" --fixture-status-item Alpha &
+# Menu bar: two stand-in apps with an icon each, started after Tribar.
+make_fixture() {
+    local name="$1" lower
+    lower="$(echo "$1" | tr '[:upper:]' '[:lower:]')"
+    local dir="/Applications"
+    sudo -n true 2>/dev/null || dir="/tmp"
+    local app="$dir/TribarFixture$name.app"
+    local run=""; [ "$dir" = "/Applications" ] && run="sudo"
+    $run rm -rf "$app"
+    $run mkdir -p "$app/Contents/MacOS"
+    $run cp "$BIN" "$app/Contents/MacOS/TribarFixture$name"
+    cat > "/tmp/tribar-fixture-$name.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.tribar.fixture.$lower</string>
+<key>CFBundleExecutable</key><string>TribarFixture$name</string>
+<key>CFBundleName</key><string>Fixture $name</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+    $run cp "/tmp/tribar-fixture-$name.plist" "$app/Contents/Info.plist"
+    $run codesign --force --sign - "$app" >/dev/null 2>&1 || true
+    "$app/Contents/MacOS/TribarFixture$name" --fixture-status-item "$name" &
+}
+make_fixture Alpha
 FIX1=$!
 sleep 1
-"$BIN" --fixture-status-item Bravo &
+make_fixture Bravo
 FIX2=$!
-sleep 2
+sleep 3
 cmd menubar-scan
 sleep 2
+dump 09a-menubar-initial
+python3 "$ROOT/Scripts/dump_allowlist.py" > "$OUT/allowlist-initial.txt" 2>&1 || true
+MODE=$(python3 -c "import json;print(json.load(open('$OUT/09a-menubar-initial.json'))['menubar']['mode'])" 2>/dev/null || echo unknown)
+echo "menu bar mode: $MODE"
+
+if [ "$MODE" = "systemSwitches" ]; then
+    cmd menubar-hide-app Alpha
+    sleep 3
+    cmd menubar-scan
+    sleep 2
+fi
 dump 09-menubar-hidden
+shot 09-menubar-hidden
 cmd menubar-open
 sleep 1.5
 dump 10-menubar-dropdown
 shot 10-menubar-dropdown
 cmd menubar-close
 cmd menubar-activate Alpha
-sleep 3
+sleep 4
 dump 11-menubar-activated
 shot 11-menubar-activated
 "$BIN" --keys "esc"
 sleep 1
-cmd menubar-hide
-sleep 1.5
+if [ "$MODE" = "systemSwitches" ]; then
+    cmd menubar-rehide
+    sleep 3
+else
+    cmd menubar-hide
+    sleep 1.5
+fi
 cmd menubar-scan
 sleep 2
 dump 12-menubar-rehidden
 shot 12-menubar-rehidden
+if [ "$MODE" = "systemSwitches" ]; then
+    python3 "$ROOT/Scripts/dump_allowlist.py" > "$OUT/allowlist-hidden.txt" 2>&1 || true
+    cmd menubar-show-app Alpha
+    sleep 3
+    cmd menubar-scan
+    sleep 2
+    dump 12b-menubar-shown
+    shot 12b-menubar-shown
+    # Left hidden on purpose: quitting must bring it back.
+    cmd menubar-hide-app Bravo
+    sleep 3
+    python3 "$ROOT/Scripts/dump_allowlist.py" > "$OUT/allowlist-before-quit.txt" 2>&1 || true
+fi
 
 # Settings window.
 cmd settings General
@@ -115,6 +177,7 @@ shot 15-after-quit
 if kill -0 "$APP_PID" 2>/dev/null; then
     echo "FAIL: Tribar did not quit"; kill -9 "$APP_PID"; QUIT_FAILED=1
 fi
+python3 "$ROOT/Scripts/dump_allowlist.py" > "$OUT/allowlist-after-quit.txt" 2>&1 || true
 kill "$FIX1" "$FIX2" 2>/dev/null || true
 ls /tmp/tribar-fixture-*-opened > "$OUT/fixtures-opened.txt" 2>/dev/null || true
 
