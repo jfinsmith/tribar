@@ -55,7 +55,12 @@ jobs:
           ls -la /tmp/tribar-dmg
           test -L /tmp/tribar-dmg/Applications
           sudo rm -rf /Applications/Tribar.app
-          sudo cp -R /tmp/tribar-dmg/Tribar.app /Applications/
+          # Installed the way a drag to Applications leaves it: owned by the user.
+          cp -R /tmp/tribar-dmg/Tribar.app /Applications/ || {
+            sudo cp -R /tmp/tribar-dmg/Tribar.app /Applications/
+            sudo chown -R "$(id -un)":staff /Applications/Tribar.app
+          }
+          ls -ld /Applications /Applications/Tribar.app
           hdiutil detach /tmp/tribar-dmg
           codesign --verify --strict --verbose=2 /Applications/Tribar.app
           codesign -d -r- /Applications/Tribar.app 2>&1 | tail -2
