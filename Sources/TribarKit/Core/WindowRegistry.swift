@@ -4,6 +4,11 @@ import Combine
 
 /// The single source of truth about other apps' windows. The switcher and the taskbar both
 /// read from here, so windows are tracked once.
+///
+/// Reading another app's windows means asking that app, and a busy app answers late or not
+/// at all. Each app is therefore read on its own, in parallel, with a short deadline. An app
+/// that misses the deadline keeps the windows it last reported, so its taskbar buttons stay
+/// put and it never holds up the others.
 public final class WindowRegistry: ObservableObject {
     public static let shared = WindowRegistry()
 
@@ -15,21 +20,31 @@ public final class WindowRegistry: ObservableObject {
     /// Counts completed refreshes, so tests can wait for fresh data.
     public private(set) var generation: Int = 0
 
-    private let queue = DispatchQueue(label: "tribar.registry", qos: .userInitiated)
+    private let coordinator = DispatchQueue(label: "tribar.registry", qos: .userInitiated)
+    private let workers = DispatchQueue(label: "tribar.registry.apps", qos: .userInitiated, attributes: .concurrent)
+    private let actions = DispatchQueue(label: "tribar.registry.actions", qos: .userInteractive)
     private let ownPID = getpid()
     private var timer: Timer?
-    private var started = false
-    private var refreshScheduled = false
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    // Touched only on `queue`.
+    // Main thread only.
+    private var started = false
+    private var refreshScheduled = false
+    private var refreshInFlight = false
+    private var refreshAgain = false
+
+    // Guarded by `lock`.
+    private let lock = NSLock()
     private var elements: [UInt32: AXUIElement] = [:]
     private var stamps: [UInt32: UInt64] = [:]
     private var counter: UInt64 = 1
-    private var observers: [pid_t: AXObserver] = [:]
-    private var remoteCache: [pid_t: [UInt32: AXUIElement]] = [:]
-    private var remoteScanTimes: [pid_t: Date] = [:]
     private var lastFocused: UInt32?
+
+    // Coordinator queue only.
+    private var appStates: [pid_t: AppState] = [:]
+
+    /// How long one refresh waits for apps to answer before publishing what it has.
+    private static let deadline: TimeInterval = 0.6
 
     private init() {}
 
@@ -69,17 +84,24 @@ public final class WindowRegistry: ObservableObject {
         workspaceObservers.removeAll()
     }
 
-    /// Coalesces bursts of change notifications into one refresh.
+    /// Coalesces bursts of change notifications into one refresh, and never runs two at once.
     public func scheduleRefresh(after delay: TimeInterval = 0.06) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard started, !refreshScheduled else { return }
+        guard started else { return }
+        if refreshInFlight {
+            refreshAgain = true
+            return
+        }
+        guard !refreshScheduled else { return }
         refreshScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
-            // App lookups talk to a system service, so they stay off the main thread.
+            guard self.started else { return }
+            self.refreshInFlight = true
             let ownPID = self.ownPID
-            self.queue.async { self.refresh(apps: Self.captureApps(excluding: ownPID)) }
+            // App lookups talk to a system service, so they stay off the main thread.
+            self.coordinator.async { self.refresh(apps: Self.captureApps(excluding: ownPID)) }
         }
     }
 
@@ -95,15 +117,33 @@ public final class WindowRegistry: ObservableObject {
         }
     }
 
-    // MARK: Refresh (on queue)
+    // MARK: Per-app state
 
     private struct ServerWindow {
         var id: UInt32
-        var pid: pid_t
         var bounds: CGRect
         var alpha: Double
-        var order: Int
     }
+
+    /// What one app reported the last time it answered.
+    private struct AppScan {
+        var windows: [WindowInfo] = []
+        var elements: [UInt32: AXUIElement] = [:]
+        var focused: UInt32?
+    }
+
+    private final class AppState {
+        let lock = NSLock()
+        // Guarded by `lock`.
+        var busy = false
+        var scan: AppScan?
+        var observer: AXObserver?
+        // Touched only by the one worker that holds `busy`.
+        var remoteCache: [UInt32: AXUIElement] = [:]
+        var remoteScanTime = Date.distantPast
+    }
+
+    // MARK: Refresh (coordinator queue)
 
     private func refresh(apps: [AppSnapshot]) {
         let spaces = SpaceSnapshot.read()
@@ -118,48 +158,79 @@ public final class WindowRegistry: ObservableObject {
             let boundsDictionary = entry[kCGWindowBounds as String] as? NSDictionary
             let bounds = boundsDictionary.flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .zero
             let alpha = (entry[kCGWindowAlpha as String] as? Double) ?? 1
-            serverByPID[pid, default: []].append(ServerWindow(id: id, pid: pid, bounds: bounds, alpha: alpha, order: index))
+            serverByPID[pid, default: []].append(ServerWindow(id: id, bounds: bounds, alpha: alpha))
             orderByID[id] = index
         }
 
+        // Forget apps that have quit.
+        let livePIDs = Set(apps.map(\.pid))
+        for (pid, state) in appStates where !livePIDs.contains(pid) {
+            state.lock.lock()
+            let observer = state.observer
+            state.observer = nil
+            state.lock.unlock()
+            if let observer {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+            }
+            appStates[pid] = nil
+        }
+
+        // Ask every app at once. An app still answering an earlier request is left alone.
+        let group = DispatchGroup()
+        for app in apps {
+            let state: AppState
+            if let existing = appStates[app.pid] {
+                state = existing
+            } else {
+                state = AppState()
+                appStates[app.pid] = state
+            }
+            state.lock.lock()
+            let wasBusy = state.busy
+            if !wasBusy { state.busy = true }
+            state.lock.unlock()
+            if wasBusy { continue }
+            let server = serverByPID[app.pid] ?? []
+            group.enter()
+            workers.async {
+                let scan = self.scan(app: app, state: state, server: server, spaces: spaces)
+                state.lock.lock()
+                if let scan { state.scan = scan }
+                state.lock.unlock()
+                group.leave()
+                // Registering for change notices can also wait on the app; it does not delay the result.
+                self.ensureObserver(pid: app.pid, state: state)
+                state.lock.lock()
+                state.busy = false
+                state.lock.unlock()
+            }
+        }
+        _ = group.wait(timeout: .now() + Self.deadline)
+
+        // Merge what each app last reported.
         var result: [WindowInfo] = []
         var newElements: [UInt32: AXUIElement] = [:]
         var focused: UInt32?
-        let livePIDs = Set(apps.map(\.pid))
-
         for app in apps {
-            let appElement = AXUIElement.application(app.pid)
-            ensureObserver(pid: app.pid, appElement: appElement)
-            var seen = Set<UInt32>()
-            for element in appElement.elements(kAXWindowsAttribute) {
-                guard let id = PrivateAPI.windowID(of: element), !seen.contains(id) else { continue }
-                guard Self.isUserWindow(element) else { continue }
-                seen.insert(id)
-                newElements[id] = element
-                result.append(makeInfo(element: element, id: id, app: app, onCurrentSpace: true))
+            guard let state = appStates[app.pid] else { continue }
+            state.lock.lock()
+            let scan = state.scan
+            state.lock.unlock()
+            guard let scan else { continue }
+            // A stale report may list windows that have since closed; the window server knows.
+            let serverIDs = Set((serverByPID[app.pid] ?? []).map(\.id))
+            for var window in scan.windows where serverIDs.contains(window.id) {
+                window.isAppHidden = app.isHidden
+                window.appName = app.name
+                result.append(window)
+                newElements[window.id] = scan.elements[window.id]
             }
-            if app.isFrontmost, let focusedElement = appElement.element(kAXFocusedWindowAttribute),
-               let id = PrivateAPI.windowID(of: focusedElement), seen.contains(id) {
+            if app.isFrontmost, let id = scan.focused, serverIDs.contains(id) {
                 focused = id
-            }
-
-            // Windows on other Spaces are missing from the Accessibility window list.
-            let foreign = (serverByPID[app.pid] ?? []).filter { window in
-                guard !seen.contains(window.id), window.alpha > 0.01,
-                      window.bounds.width >= 120, window.bounds.height >= 80 else { return false }
-                let windowSpaces = PrivateAPI.spaces(forWindow: window.id)
-                return !windowSpaces.isEmpty && Set(windowSpaces).isDisjoint(with: spaces.current)
-            }
-            if !foreign.isEmpty {
-                let remote = remoteElements(pid: app.pid, wanted: Set(foreign.map(\.id)))
-                for window in foreign {
-                    guard let element = remote[window.id] else { continue }
-                    newElements[window.id] = element
-                    result.append(makeInfo(element: element, id: window.id, app: app, onCurrentSpace: false))
-                }
             }
         }
 
+        lock.lock()
         // Focus order: unseen windows start in front-to-back order; the focused one moves to the front.
         let unseen = result.filter { stamps[$0.id] == nil }
             .sorted { (orderByID[$0.id] ?? Int.max) > (orderByID[$1.id] ?? Int.max) }
@@ -175,17 +246,10 @@ public final class WindowRegistry: ObservableObject {
         let liveIDs = Set(result.map(\.id))
         stamps = stamps.filter { liveIDs.contains($0.key) }
         elements = newElements
-        for pid in Array(observers.keys) where !livePIDs.contains(pid) {
-            if let observer = observers.removeValue(forKey: pid) {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-            }
-            remoteCache[pid] = nil
-            remoteScanTimes[pid] = nil
-        }
-
         for index in result.indices {
             result[index].focusStamp = stamps[result[index].id] ?? 0
         }
+        lock.unlock()
         result.sort { $0.focusStamp > $1.focusStamp }
 
         let snapshot = result
@@ -196,10 +260,54 @@ public final class WindowRegistry: ObservableObject {
             if self.runningBundleIDs != running { self.runningBundleIDs = running }
             if self.windows != snapshot { self.windows = snapshot }
             if self.focusedWindowID != focusedID { self.focusedWindowID = focusedID }
+            self.refreshInFlight = false
+            if self.refreshAgain {
+                self.refreshAgain = false
+                self.scheduleRefresh()
+            }
         }
     }
 
-    private func makeInfo(element: AXUIElement, id: UInt32, app: AppSnapshot, onCurrentSpace: Bool) -> WindowInfo {
+    /// Reads one app's windows. Returns nil when the app did not answer, so the caller keeps
+    /// what the app reported before. Runs on a worker thread.
+    private func scan(app: AppSnapshot, state: AppState, server: [ServerWindow], spaces: SpaceSnapshot) -> AppScan? {
+        let appElement = AXUIElement.application(app.pid)
+        let listed = appElement.elementsResult(kAXWindowsAttribute)
+        if listed.error == .cannotComplete { return nil }
+
+        var scan = AppScan()
+        var seen = Set<UInt32>()
+        for element in listed.elements {
+            guard let id = PrivateAPI.windowID(of: element), !seen.contains(id) else { continue }
+            guard Self.isUserWindow(element) else { continue }
+            seen.insert(id)
+            scan.elements[id] = element
+            scan.windows.append(Self.makeInfo(element: element, id: id, app: app, onCurrentSpace: true))
+        }
+        let focusedElement = appElement.element(kAXFocusedWindowAttribute) ?? appElement.element(kAXMainWindowAttribute)
+        if let focusedElement, let id = PrivateAPI.windowID(of: focusedElement), seen.contains(id) {
+            scan.focused = id
+        }
+
+        // Windows on other Spaces are missing from the Accessibility window list.
+        let foreign = server.filter { window in
+            guard !seen.contains(window.id), window.alpha > 0.01,
+                  window.bounds.width >= 120, window.bounds.height >= 80 else { return false }
+            let windowSpaces = PrivateAPI.spaces(forWindow: window.id)
+            return !windowSpaces.isEmpty && Set(windowSpaces).isDisjoint(with: spaces.current)
+        }
+        if !foreign.isEmpty {
+            let remote = remoteElements(pid: app.pid, state: state, wanted: Set(foreign.map(\.id)))
+            for window in foreign {
+                guard let element = remote[window.id] else { continue }
+                scan.elements[window.id] = element
+                scan.windows.append(Self.makeInfo(element: element, id: window.id, app: app, onCurrentSpace: false))
+            }
+        }
+        return scan
+    }
+
+    private static func makeInfo(element: AXUIElement, id: UInt32, app: AppSnapshot, onCurrentSpace: Bool) -> WindowInfo {
         WindowInfo(id: id,
                    pid: app.pid,
                    appName: app.name,
@@ -224,13 +332,11 @@ public final class WindowRegistry: ObservableObject {
     }
 
     /// Finds window elements on other Spaces by probing the app's element ids directly.
-    private func remoteElements(pid: pid_t, wanted: Set<UInt32>) -> [UInt32: AXUIElement] {
-        var cache = remoteCache[pid] ?? [:]
-        let missing = wanted.subtracting(cache.keys)
-        let lastScan = remoteScanTimes[pid] ?? .distantPast
-        if !missing.isEmpty, Date().timeIntervalSince(lastScan) > 4 {
-            remoteScanTimes[pid] = Date()
-            cache.removeAll()
+    private func remoteElements(pid: pid_t, state: AppState, wanted: Set<UInt32>) -> [UInt32: AXUIElement] {
+        let missing = wanted.subtracting(state.remoteCache.keys)
+        if !missing.isEmpty, Date().timeIntervalSince(state.remoteScanTime) > 4 {
+            state.remoteScanTime = Date()
+            var cache: [UInt32: AXUIElement] = [:]
             let deadline = Date().addingTimeInterval(0.25)
             for elementID in UInt64(0)..<1000 {
                 if elementID % 50 == 0, Date() > deadline { break }
@@ -241,9 +347,9 @@ public final class WindowRegistry: ObservableObject {
                       let id = PrivateAPI.windowID(of: element) else { continue }
                 cache[id] = element
             }
-            remoteCache[pid] = cache
+            state.remoteCache = cache
         }
-        return cache
+        return state.remoteCache
     }
 
     // MARK: Change notifications
@@ -257,16 +363,22 @@ public final class WindowRegistry: ObservableObject {
         kAXWindowMovedNotification, kAXWindowResizedNotification,
     ]
 
-    private func ensureObserver(pid: pid_t, appElement: AXUIElement) {
-        guard observers[pid] == nil else { return }
+    private func ensureObserver(pid: pid_t, state: AppState) {
+        state.lock.lock()
+        let exists = state.observer != nil
+        state.lock.unlock()
+        guard !exists else { return }
         var created: AXObserver?
         guard AXObserverCreate(pid, registryObserverCallback, &created) == .success, let observer = created else { return }
+        let appElement = AXUIElement.application(pid)
         let context = Unmanaged.passUnretained(self).toOpaque()
         for name in Self.watchedNotifications {
             AXObserverAddNotification(observer, appElement, name as CFString, context)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-        observers[pid] = observer
+        state.lock.lock()
+        state.observer = observer
+        state.lock.unlock()
     }
 
     fileprivate func handleNotification(_ name: String) {
@@ -282,15 +394,21 @@ public final class WindowRegistry: ObservableObject {
         windows.first { $0.id == id }
     }
 
+    private func element(_ id: UInt32) -> AXUIElement? {
+        lock.lock()
+        defer { lock.unlock() }
+        return elements[id]
+    }
+
     /// Brings a window to the front, restoring it if minimized and switching Space if needed.
     public func focus(_ id: UInt32) {
         guard let info = window(id) else { return }
-        if info.isAppHidden {
-            NSRunningApplication(processIdentifier: info.pid)?.unhide()
-        }
         focusedWindowID = id
-        queue.async {
-            let element = self.elements[id]
+        actions.async {
+            if info.isAppHidden {
+                NSRunningApplication(processIdentifier: info.pid)?.unhide()
+            }
+            let element = self.element(id)
             if info.isMinimized {
                 element?.set(kAXMinimizedAttribute, bool: false)
             }
@@ -298,27 +416,27 @@ public final class WindowRegistry: ObservableObject {
             element?.perform(kAXRaiseAction)
             if !focusedPrivately {
                 element?.set(kAXMainAttribute, bool: true)
-                DispatchQueue.main.async {
-                    NSRunningApplication(processIdentifier: info.pid)?.activate(options: [])
-                }
+                NSRunningApplication(processIdentifier: info.pid)?.activate(options: [])
             }
+            self.lock.lock()
             self.counter += 1
             self.stamps[id] = self.counter
             self.lastFocused = id
+            self.lock.unlock()
             DispatchQueue.main.async { self.scheduleRefresh(after: 0.12) }
         }
     }
 
     public func setMinimized(_ id: UInt32, _ minimized: Bool) {
-        queue.async {
-            self.elements[id]?.set(kAXMinimizedAttribute, bool: minimized)
+        actions.async {
+            self.element(id)?.set(kAXMinimizedAttribute, bool: minimized)
             DispatchQueue.main.async { self.scheduleRefresh(after: 0.12) }
         }
     }
 
     public func close(_ id: UInt32) {
-        queue.async {
-            if let button = self.elements[id]?.element(kAXCloseButtonAttribute) {
+        actions.async {
+            if let button = self.element(id)?.element(kAXCloseButtonAttribute) {
                 button.perform(kAXPressAction)
             }
             DispatchQueue.main.async { self.scheduleRefresh(after: 0.2) }
@@ -326,14 +444,16 @@ public final class WindowRegistry: ObservableObject {
     }
 
     public func quitApp(pid: Int32) {
-        NSRunningApplication(processIdentifier: pid)?.terminate()
-        scheduleRefresh(after: 0.4)
+        actions.async {
+            NSRunningApplication(processIdentifier: pid)?.terminate()
+            DispatchQueue.main.async { self.scheduleRefresh(after: 0.4) }
+        }
     }
 
     /// Moves a window, and resizes it unless `resize` is false. `frame` uses top-left global coordinates.
     public func setFrame(_ id: UInt32, _ frame: CGRect, resize: Bool = true) {
-        queue.async {
-            guard let element = self.elements[id] else { return }
+        actions.async {
+            guard let element = self.element(id) else { return }
             if resize { element.set(size: frame.size) }
             element.set(position: frame.origin)
             if resize { element.set(size: frame.size) }

@@ -42,6 +42,24 @@ public extension AXUIElement {
         return result
     }
 
+    /// Like `elements`, but also reports why the read failed, so callers can tell "this app
+    /// has no windows" from "this app did not answer".
+    func elementsResult(_ attribute: String) -> (error: AXError, elements: [AXUIElement]) {
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(self, attribute as CFString, &value)
+        guard status == .success, let value, CFGetTypeID(value) == CFArrayGetTypeID() else { return (status, []) }
+        let array = value as! NSArray
+        var result: [AXUIElement] = []
+        result.reserveCapacity(array.count)
+        for item in array {
+            let object = item as CFTypeRef
+            if CFGetTypeID(object) == AXUIElementGetTypeID() {
+                result.append(object as! AXUIElement)
+            }
+        }
+        return (status, result)
+    }
+
     func point(_ attribute: String) -> CGPoint? {
         guard let value = raw(attribute), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
