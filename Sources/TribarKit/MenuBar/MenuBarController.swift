@@ -124,11 +124,29 @@ public final class MenuBarController: NSObject {
         if mode == .systemSwitches { applyHiddenApps(allowed: true) }
         if let dividerItem {
             dividerItem.length = Self.expandedDividerLength
-            NSStatusBar.system.removeStatusItem(dividerItem)
+            Self.remove(dividerItem)
         }
-        if let countItem { NSStatusBar.system.removeStatusItem(countItem) }
+        if let countItem { Self.remove(countItem) }
         dividerItem = nil
         countItem = nil
+    }
+
+    /// Call when the app is about to quit. Gives hidden icons back where that needs doing,
+    /// but leaves Tribar's own items alone so macOS remembers where they sit.
+    public func prepareForTermination() {
+        guard started else { return }
+        closeDropdown()
+        disarmRehide()
+        if mode == .systemSwitches { applyHiddenApps(allowed: true) }
+    }
+
+    /// Removing a status item makes macOS forget its position in the menu bar, and with it
+    /// which icons sit left of the divider. The position is put back so it survives.
+    private static func remove(_ item: NSStatusItem) {
+        let key = "NSStatusItem Preferred Position \(item.autosaveName ?? "")"
+        let saved = UserDefaults.standard.object(forKey: key)
+        NSStatusBar.system.removeStatusItem(item)
+        if let saved { UserDefaults.standard.set(saved, forKey: key) }
     }
 
     // MARK: Divider mode

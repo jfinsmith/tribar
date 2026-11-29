@@ -55,7 +55,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         switcher?.stop()
-        menuBar?.stop()
+        menuBar?.prepareForTermination()
         taskbar?.stop()
         DockHider.restore()
     }

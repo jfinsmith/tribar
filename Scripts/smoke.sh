@@ -231,8 +231,11 @@ OLD_PID="$APP_PID"
 APP_PID="$(pgrep -x Tribar | head -1)"
 echo "old pid $OLD_PID, new pid ${APP_PID:-none}" > "$OUT/update-pids.txt"
 sleep 4
+cmd menubar-scan
+sleep 2
 dump 13c-update-installed
 shot 13c-update-installed
+defaults read app.tribar.Tribar 2>/dev/null | grep -i "NSStatusItem" > "$OUT/status-item-defaults.txt" || true
 echo "$ORIGINAL_VERSION" > "$OUT/version-original.txt"
 
 # Hiding the Dock, then quitting, must put the Dock back as it was.

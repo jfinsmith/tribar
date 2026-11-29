@@ -175,6 +175,10 @@ if installed:
     check("the restarted app is a new process", installed.get("pid") != (offered or {}).get("pid"), read("update-pids.txt"))
     check("What's New opens after updating", installed["update"]["whatsNewVisible"], str(installed["update"]))
     check("no update leftovers remain", read("update-leftovers.txt") == "", read("update-leftovers.txt"))
+    if mode == "divider" and rehidden:
+        check("the hidden-icon layout survives a restart",
+              installed["menubar"]["count"] == rehidden["menubar"]["count"] and installed["menubar"]["count"] >= 2,
+              f"before {rehidden['menubar']['hidden']}, after {installed['menubar']['hidden']}; saved: {read('status-item-defaults.txt')}")
     check("modules run again after updating", installed.get("switcher", {}).get("listening") is True
           and len(installed.get("taskbar", [])) >= 1, str(installed.get("switcher")))
 
