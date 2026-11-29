@@ -109,9 +109,10 @@ Scripts/package.sh 0.1.0
 
 `Scripts/package.sh` writes `dist/Tribar.app` and `dist/Tribar-<version>.dmg`.
 
-To publish a version: add a `## <version>` section to `CHANGELOG.md`, then push a tag named
-`v<version>`. CI builds, tests on every supported system, and creates the GitHub release with
-the DMG and that section as its notes. Installed copies pick it up from there.
+To publish a version: add a `## <version>` section at the top of `CHANGELOG.md`, then either
+push a tag named `v<version>`, or open **Actions › Build and test › Run workflow** on GitHub
+and type the version. CI builds, tests on every supported system, and creates the GitHub
+release with the DMG and that section as its notes. Installed copies pick it up from there.
 
 `Scripts/smoke.sh dist/Tribar.app out/` runs the end-to-end test: it opens real windows,
 drives the app with real key presses and checks what it reports. The test needs Accessibility

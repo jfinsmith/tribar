@@ -1,6 +1,11 @@
 name: Build and test
 on:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Version to publish as a release, for example 0.1.0. Leave empty to only build and test."
+        required: false
+        default: ""
   push:
     branches: ['**']
     tags: ['v*']
@@ -13,6 +18,8 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
@@ -22,11 +29,42 @@ jobs:
           swift --version
       - name: Unit tests
         run: swift test 2>&1 | tail -60
+      - name: Version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.release_version }}
+        run: |
+          # A tag or a manual release names the version; other builds use the newest changelog entry.
+          VERSION="$(awk '/^## / { print $2; exit }' CHANGELOG.md)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
+          if [[ -n "$REQUESTED" ]]; then VERSION="${REQUESTED#v}"; fi
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "'$VERSION' is not a version number like 1.2.3" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Tribar $VERSION"
+      - name: Release notes
+        run: |
+          # The release text is this version's changelog section. The app shows the part above
+          # the rule in its update window; the part below is for the download page.
+          VERSION="${{ steps.version.outputs.version }}"
+          awk -v version="$VERSION" '/^## / { keep = ($2 == version); next } keep' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          printf '\n---\n\n' >> notes.md
+          cat docs/install-note.md >> notes.md
+          cat notes.md
       - name: Package
         run: |
-          VERSION="0.1.0"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
-          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" TRIBAR_REPOSITORY="$GITHUB_REPOSITORY" Scripts/package.sh "$VERSION"
+          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" TRIBAR_REPOSITORY="$GITHUB_REPOSITORY" \
+            Scripts/package.sh "${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: tribar-dmg
@@ -91,33 +129,29 @@ jobs:
           echo "=====END-RESULTS====="
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publishes when a v* tag is pushed, or when a manual run names a version.
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_version != ''
     needs: [build, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: tribar-dmg
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # The release text is this version's changelog section. The app shows the part above
-          # the rule in its update window; the part below is for the download page.
-          awk -v version="$VERSION" '/^## / { keep = ($2 == version); next } keep' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "CHANGELOG.md has no section for $VERSION" >&2
-            exit 1
-          fi
-          printf '\n---\n\n' >> notes.md
-          cat docs/install-note.md >> notes.md
-          gh release create "$GITHUB_REF_NAME" dist/*.dmg \
+          gh release create "v$VERSION" dist/*.dmg \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "Tribar $VERSION" \
             --latest \
             --notes-file notes.md
