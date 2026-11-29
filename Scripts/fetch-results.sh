@@ -5,7 +5,7 @@ RUN="$1"; OUT="$2"; REPO="${TRIBAR_REPO:-jfinsmith/tribar}"
 mkdir -p "$OUT"
 gh run view "$RUN" -R "$REPO" --json jobs --jq '.jobs[] | select(.name | startswith("smoke")) | "\(.databaseId) \(.name)"' |
 while read -r id name; do
-    label=$(echo "$name" | sed -E 's/.*\((.*)\)/\1/')
+    label=$(echo "$name" | sed -E 's/.*\((.*)\)/\1/; s/, /-/g')
     mkdir -p "$OUT/$label"
     gh run view --job "$id" -R "$REPO" --log 2>/dev/null > "$OUT/$label/job.log" || true
     awk -F'\t' '{print $3}' "$OUT/$label/job.log" | sed -E 's/^[^ ]+ //' |
