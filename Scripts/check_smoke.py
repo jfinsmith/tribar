@@ -155,6 +155,29 @@ settings = load("13-settings")
 if settings:
     check("settings window opens", settings["settingsVisible"])
 
+offered = load("13a-update-offered")
+refused = load("13b-update-refused")
+installed = load("13c-update-installed")
+if offered:
+    update = offered["update"]
+    check("the update check finds the newer version", update["available"] == "99.0.0", str(update))
+    check("the update window opens", update["windowVisible"], str(update))
+    check("release notes stop at the rule", "two" in update["notes"] and "Install notes" not in update["notes"], update["notes"])
+if refused:
+    update = refused["update"]
+    check("a download that does not match is refused", "does not match" in update["phase"], update["phase"])
+    check("the app is untouched after a refused update", read("version-after-refusal.txt") == read("version-original.txt")
+          or read("version-after-refusal.txt") == offered["version"], read("version-after-refusal.txt"))
+    check("the app keeps running after a refused update", refused.get("pid") == (offered or {}).get("pid"), str(refused.get("pid")))
+if installed:
+    check("the update replaces the app on disk", read("version-after-update.txt") == "99.0.0", read("version-after-update.txt"))
+    check("the app restarts as the new version", installed["version"] == "99.0.0", installed["version"])
+    check("the restarted app is a new process", installed.get("pid") != (offered or {}).get("pid"), read("update-pids.txt"))
+    check("What's New opens after updating", installed["update"]["whatsNewVisible"], str(installed["update"]))
+    check("no update leftovers remain", read("update-leftovers.txt") == "", read("update-leftovers.txt"))
+    check("modules run again after updating", installed.get("switcher", {}).get("listening") is True
+          and len(installed.get("taskbar", [])) >= 1, str(installed.get("switcher")))
+
 dock = load("14-dock-hidden")
 if dock:
     check("Dock is hidden on request", dock["dockHiddenByTribar"])

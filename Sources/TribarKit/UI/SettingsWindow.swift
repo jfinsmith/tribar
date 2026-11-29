@@ -26,7 +26,7 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
     public func show(tab: SettingsTab? = nil) {
         if let tab { navigation.tab = tab }
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 430),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
                                   styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.title = "Tribar Settings"
             window.isReleasedWhenClosed = false
@@ -53,7 +53,7 @@ struct SettingsView: View {
             PermissionsPane().tabItem { Text("Permissions") }.tag(SettingsTab.permissions)
         }
         .padding(16)
-        .frame(width: 560, height: 430)
+        .frame(width: 560, height: 500)
     }
 }
 
@@ -70,6 +70,7 @@ private struct Note: View {
 
 private struct GeneralPane: View {
     @ObservedObject var settings: Settings
+    @ObservedObject private var updates = UpdateController.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -92,11 +93,34 @@ private struct GeneralPane: View {
                     }
                 if let loginError { Note("Could not change the login item: \(loginError)") }
             }
-            Section {
-                Note("Tribar \(AppInfo.version). Each module can be switched off on its own.")
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $settings.autoUpdateCheck)
+                HStack {
+                    Button("Check Now") { updates.check(userInitiated: true) }
+                        .disabled(updates.phase == .checking || updates.phase.isBusy)
+                    Button("What's New") { updates.showWhatsNew() }
+                    Spacer()
+                    Text(updateStatus).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Note("Tribar \(AppInfo.version). With automatic checks on, Tribar looks for a new version every six hours and asks before installing.")
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+extension GeneralPane {
+    fileprivate var updateStatus: String {
+        switch updates.phase {
+        case .checking: return "Checking…"
+        case .available: return "Version \(updates.info?.version ?? "") is available"
+        case .upToDate: return "Up to date"
+        case .failed(let message): return message
+        case .downloading, .verifying, .installing: return "Installing…"
+        case .idle:
+            guard let last = updates.lastCheck else { return "" }
+            return "Last checked \(last.formatted(date: .abbreviated, time: .shortened))"
+        }
     }
 }
 

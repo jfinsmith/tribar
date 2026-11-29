@@ -39,6 +39,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             permissionTimer = timer
         }
 
+        UpdateController.shared.start()
+        UpdateController.shared.showWhatsNewIfUpdated()
+
         settings.objectWillChange
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.applySettings() }

@@ -9,6 +9,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$OUT"
 export TRIBAR_TEST_HOOKS=1
 export TRIBAR_TEST_DUMP="$OUT/state.json"
+# The updater reads this local feed instead of GitHub; the file is written later in the test.
+UPDATE_DIR="$OUT/update"
+mkdir -p "$UPDATE_DIR"
+export TRIBAR_UPDATE_FEED="file://$UPDATE_DIR/feed.json"
 
 shot() { screencapture -x "$OUT/$1.png" 2>/dev/null || true; }
 dump() {
@@ -175,6 +179,62 @@ sleep 1.5
 dump 13-settings
 shot 13-settings
 
+# Updating: a stand-in "next version" served from a local feed.
+ORIGINAL_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+NEXT_VERSION="99.0.0"
+rm -rf "$UPDATE_DIR/stage" && mkdir -p "$UPDATE_DIR/stage"
+cp -R "$APP" "$UPDATE_DIR/stage/Tribar.app"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEXT_VERSION" "$UPDATE_DIR/stage/Tribar.app/Contents/Info.plist"
+codesign --force --sign - --identifier app.tribar.Tribar -r='designated => identifier "app.tribar.Tribar"' \
+    "$UPDATE_DIR/stage/Tribar.app" >/dev/null 2>&1
+ln -s /Applications "$UPDATE_DIR/stage/Applications"
+hdiutil create -volname "Tribar" -srcfolder "$UPDATE_DIR/stage" -ov -format UDZO "$UPDATE_DIR/Tribar-$NEXT_VERSION.dmg" >/dev/null
+rm -rf "$UPDATE_DIR/stage"
+write_feed() { # $1 = sha256 to publish
+    python3 - "$UPDATE_DIR" "$NEXT_VERSION" "$1" <<'PY'
+import json, os, sys
+directory, version, digest = sys.argv[1:4]
+image = os.path.join(directory, f"Tribar-{version}.dmg")
+feed = {
+    "tag_name": f"v{version}",
+    "draft": False,
+    "html_url": "https://example.com/release",
+    "body": "### Test update\n\n- A stand-in release used by the automated test.\n- It has **two** bullet points.\n\n---\n\nInstall notes that the app must not show.",
+    "assets": [{"name": os.path.basename(image), "browser_download_url": "file://" + image,
+                "size": os.path.getsize(image), "digest": "sha256:" + digest}],
+}
+json.dump(feed, open(os.path.join(directory, "feed.json"), "w"))
+PY
+}
+REAL_DIGEST="$(shasum -a 256 "$UPDATE_DIR/Tribar-$NEXT_VERSION.dmg" | cut -d' ' -f1)"
+
+# A download that does not match the published digest must be refused.
+write_feed "0000000000000000000000000000000000000000000000000000000000000000"
+cmd update-check
+sleep 3
+dump 13a-update-offered
+shot 13a-update-offered
+cmd update-install
+sleep 6
+dump 13b-update-refused
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" > "$OUT/version-after-refusal.txt"
+
+# The real one installs, restarts the app and shows What's New.
+write_feed "$REAL_DIGEST"
+cmd update-check
+sleep 3
+cmd update-install
+sleep 14
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" > "$OUT/version-after-update.txt"
+ls -a "$(dirname "$APP")" | grep -i "tribar-" > "$OUT/update-leftovers.txt" 2>/dev/null || true
+OLD_PID="$APP_PID"
+APP_PID="$(pgrep -x Tribar | head -1)"
+echo "old pid $OLD_PID, new pid ${APP_PID:-none}" > "$OUT/update-pids.txt"
+sleep 4
+dump 13c-update-installed
+shot 13c-update-installed
+echo "$ORIGINAL_VERSION" > "$OUT/version-original.txt"
+
 # Hiding the Dock, then quitting, must put the Dock back as it was.
 defaults read com.apple.dock autohide > "$OUT/dock-autohide-before.txt" 2>&1 || true
 cmd set taskbarHideDock=1
@@ -186,7 +246,7 @@ cmd quit
 sleep 4
 defaults read com.apple.dock autohide > "$OUT/dock-autohide-after.txt" 2>&1 || true
 shot 15-after-quit
-if kill -0 "$APP_PID" 2>/dev/null; then
+if [ -n "${APP_PID:-}" ] && kill -0 "$APP_PID" 2>/dev/null; then
     echo "FAIL: Tribar did not quit"; kill -9 "$APP_PID"; QUIT_FAILED=1
 fi
 python3 "$ROOT/Scripts/dump_allowlist.py" > "$OUT/allowlist-after-quit.txt" 2>&1 || true

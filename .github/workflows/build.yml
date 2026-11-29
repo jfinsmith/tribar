@@ -26,7 +26,7 @@ jobs:
         run: |
           VERSION="0.1.0"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
-          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/package.sh "$VERSION"
+          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" TRIBAR_REPOSITORY="$GITHUB_REPOSITORY" Scripts/package.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: tribar-dmg
@@ -101,8 +101,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # The release text is this version's changelog section. The app shows the part above
+          # the rule in its update window; the part below is for the download page.
+          awk -v version="$VERSION" '/^## / { keep = ($2 == version); next } keep' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          printf '\n---\n\n' >> notes.md
+          cat docs/install-note.md >> notes.md
           gh release create "$GITHUB_REF_NAME" dist/*.dmg \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Tribar ${GITHUB_REF_NAME#v}" \
-            --prerelease \
-            --notes-file docs/release-notes.md
+            --title "Tribar $VERSION" \
+            --latest \
+            --notes-file notes.md

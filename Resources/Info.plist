@@ -22,6 +22,8 @@
     <string>__BUILD__</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <key>TribarUpdateRepository</key>
+    <string>__REPOSITORY__</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

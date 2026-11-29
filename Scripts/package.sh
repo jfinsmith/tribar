@@ -3,6 +3,8 @@
 set -euo pipefail
 VERSION="${1:-0.1.0}"
 BUILD="${TRIBAR_BUILD_NUMBER:-1}"
+# Where the app looks for updates: the GitHub repository whose releases carry the DMG.
+REPOSITORY="${TRIBAR_REPOSITORY:-jfinsmith/tribar}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -18,7 +20,9 @@ APP="dist/Tribar.app"
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Tribar"
-sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Info.plist > "$APP/Contents/Info.plist"
+sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" -e "s#__REPOSITORY__#$REPOSITORY#g" \
+    Resources/Info.plist > "$APP/Contents/Info.plist"
+cp CHANGELOG.md "$APP/Contents/Resources/CHANGELOG.md"
 
 mkdir -p .build/tools
 swiftc -O Scripts/make-icon.swift -o .build/tools/make-icon

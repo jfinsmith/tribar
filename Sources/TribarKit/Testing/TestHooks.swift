@@ -42,6 +42,10 @@ final class TestHooks: NSObject {
         case "menubar-show-app": _ = app.menuBar?.showEntry(matching: argument)
         case "menubar-rehide": app.menuBar?.finishRehideNow()
         case "settings": SettingsWindow.shared.show(tab: SettingsTab(rawValue: argument))
+        case "update-check": UpdateController.shared.check(userInitiated: argument == "manual")
+        case "update-install": UpdateController.shared.install()
+        case "update-skip": UpdateController.shared.skipThisVersion()
+        case "whats-new": UpdateController.shared.showWhatsNew()
         case "set":
             let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
             if parts.count == 2 { apply(setting: parts[0], value: parts[1]) }
@@ -111,6 +115,8 @@ final class TestHooks: NSObject {
             state["menubar"] = menuBar.state
         }
         state["thumbnails"] = Thumbnailer.shared.images.count
+        state["update"] = UpdateController.shared.state
+        state["pid"] = Int(getpid())
         guard let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? data.write(to: URL(fileURLWithPath: dumpPath), options: .atomic)
     }

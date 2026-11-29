@@ -71,6 +71,8 @@ struct TaskbarView: View {
         .onPreferenceChange(ButtonFrameKey.self) { model.frames = $0 }
         .contextMenu {
             Button("Tribar Settings…") { model.onOpenSettings?() }
+            Button("Check for Updates…") { UpdateController.shared.check(userInitiated: true) }
+            Button("What's New") { UpdateController.shared.showWhatsNew() }
             Divider()
             Button("Quit Tribar") { model.onQuitTribar?() }
         }

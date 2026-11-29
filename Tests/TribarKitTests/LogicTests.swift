@@ -258,3 +258,99 @@ final class AllowListTests: XCTestCase {
         XCTAssertFalse(result.changed)
     }
 }
+
+final class UpdateLogicTests: XCTestCase {
+    func testVersionsCompareNumerically() {
+        XCTAssertTrue(AppVersion("0.10.0")! > AppVersion("0.9.9")!)
+        XCTAssertTrue(AppVersion("1.0")! == AppVersion("1.0.0")!)
+        XCTAssertTrue(AppVersion("v1.2.3")! == AppVersion("1.2.3")!)
+        XCTAssertTrue(AppVersion("1.2.3-beta")! == AppVersion("1.2.3")!)
+        XCTAssertTrue(AppVersion("2")! > AppVersion("1.99.99")!)
+        XCTAssertFalse(AppVersion("1.0.0")! < AppVersion("1.0")!)
+        XCTAssertNil(AppVersion("dev"))
+        XCTAssertNil(AppVersion("1..2"))
+        XCTAssertNil(AppVersion(""))
+        XCTAssertEqual(AppVersion("v0.2.0")?.description, "0.2")
+    }
+
+    private func feed(tag: String, draft: Bool = false, asset: String = "Tribar-0.2.0.dmg") -> Data {
+        let json = """
+        {"tag_name": "\(tag)", "draft": \(draft), "html_url": "https://example.com/release",
+         "body": "### Switcher\\n\\n- Faster.\\n\\n---\\n\\nInstall steps",
+         "assets": [{"name": "notes.txt", "browser_download_url": "https://example.com/notes.txt", "size": 3},
+                    {"name": "\(asset)", "browser_download_url": "https://example.com/t.dmg", "size": 1234,
+                     "digest": "sha256:ABCDEF"}]}
+        """
+        return Data(json.utf8)
+    }
+
+    func testNewerReleaseIsOffered() throws {
+        let release = try UpdateLogic.parse(feed(tag: "v0.2.0"))
+        let update = UpdateLogic.update(from: release, current: "0.1.0")
+        XCTAssertEqual(update?.version, "0.2.0")
+        XCTAssertEqual(update?.downloadURL.absoluteString, "https://example.com/t.dmg")
+        XCTAssertEqual(update?.size, 1234)
+        XCTAssertEqual(update?.sha256, "abcdef")
+        XCTAssertEqual(update?.notes, "### Switcher\n\n- Faster.")
+        XCTAssertEqual(update?.pageURL?.absoluteString, "https://example.com/release")
+    }
+
+    func testSameOlderDraftOrImagelessReleasesAreNotOffered() throws {
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "v0.2.0")), current: "0.2.0"))
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "v0.2.0")), current: "0.3.0"))
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "v0.2.0", draft: true)), current: "0.1.0"))
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "v0.2.0", asset: "Tribar.zip")), current: "0.1.0"))
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "nightly")), current: "0.1.0"))
+        // A development build has no comparable version and is never offered an update.
+        XCTAssertNil(UpdateLogic.update(from: try UpdateLogic.parse(feed(tag: "v0.2.0")), current: "dev"))
+    }
+
+    func testMalformedFeedThrows() {
+        XCTAssertThrowsError(try UpdateLogic.parse(Data("{\"message\": \"Not Found\"}".utf8)))
+    }
+
+    func testSkippedVersionIsNotOfferedAgainButLaterOnesAre() {
+        let info = UpdateInfo(version: "0.3.0", notes: "", downloadURL: URL(string: "https://example.com")!)
+        XCTAssertTrue(UpdateLogic.shouldOffer(info, skippedVersion: nil))
+        XCTAssertFalse(UpdateLogic.shouldOffer(info, skippedVersion: "0.3.0"))
+        XCTAssertFalse(UpdateLogic.shouldOffer(info, skippedVersion: "0.4.0"))
+        XCTAssertTrue(UpdateLogic.shouldOffer(info, skippedVersion: "0.2.0"))
+    }
+
+    func testChangelogSection() {
+        let changelog = "# Notes\n\n## 0.2.0\n\n- Second.\n\n### Detail\n\n- More.\n\n## 0.1.0\n\n- First.\n"
+        XCTAssertEqual(UpdateLogic.changelogSection(for: "0.2.0", in: changelog), "- Second.\n\n### Detail\n\n- More.")
+        XCTAssertEqual(UpdateLogic.changelogSection(for: "v0.1", in: changelog), "- First.")
+        XCTAssertNil(UpdateLogic.changelogSection(for: "9.9.9", in: changelog))
+    }
+
+    func testMarkdownBlocks() {
+        let text = "## Title\n\nFirst line\nsame paragraph.\n\n- One\n- Two\n  continued\n\n### Small\n* Star"
+        XCTAssertEqual(MarkdownBlocks.parse(text), [
+            .heading(level: 2, text: "Title"),
+            .paragraph("First line same paragraph."),
+            .bullet("One"),
+            .bullet("Two continued"),
+            .heading(level: 3, text: "Small"),
+            .bullet("Star"),
+        ])
+        XCTAssertEqual(MarkdownBlocks.parse("").count, 0)
+    }
+
+    func testDownloadIsCheckedAgainstPublishedSizeAndDigest() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tribar-test-\(UUID().uuidString)")
+        try Data("hello".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let digest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        XCTAssertEqual(try UpdateInstaller.sha256(of: file), digest)
+        let url = URL(string: "https://example.com")!
+        XCTAssertNoThrow(try UpdateInstaller.verifyDownload(file, info: UpdateInfo(version: "1", notes: "", downloadURL: url, size: 5, sha256: digest)))
+        XCTAssertNoThrow(try UpdateInstaller.verifyDownload(file, info: UpdateInfo(version: "1", notes: "", downloadURL: url, size: 5, sha256: digest.uppercased())))
+        XCTAssertThrowsError(try UpdateInstaller.verifyDownload(file, info: UpdateInfo(version: "1", notes: "", downloadURL: url, size: 6, sha256: digest))) {
+            XCTAssertEqual($0 as? UpdateError, .wrongSize)
+        }
+        XCTAssertThrowsError(try UpdateInstaller.verifyDownload(file, info: UpdateInfo(version: "1", notes: "", downloadURL: url, size: 5, sha256: String(repeating: "0", count: 64)))) {
+            XCTAssertEqual($0 as? UpdateError, .wrongDigest)
+        }
+    }
+}
