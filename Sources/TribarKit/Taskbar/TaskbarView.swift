@@ -112,8 +112,7 @@ private struct PinButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Image(nsImage: IconCache.shared.icon(bundleID: pin.bundleID))
-                    .resizable()
+                AppIcon(bundleID: pin.bundleID)
                     .frame(width: 28, height: 28)
                     .overlay(alignment: .topTrailing) {
                         if let badge = pin.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
@@ -142,8 +141,7 @@ private struct WindowButton: View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Button(action: action) {
             HStack(spacing: 7) {
-                Image(nsImage: IconCache.shared.icon(pid: item.pid))
-                    .resizable()
+                AppIcon(pid: item.pid)
                     .frame(width: 22, height: 22)
                     .overlay(alignment: .topTrailing) {
                         if let badge = item.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
@@ -204,7 +202,7 @@ struct TaskbarPreviewView: View {
                     .frame(maxWidth: 240, maxHeight: 150)
             }
             HStack(spacing: 6) {
-                Image(nsImage: IconCache.shared.icon(pid: pid)).resizable().frame(width: 16, height: 16)
+                AppIcon(pid: pid).frame(width: 16, height: 16)
                 Text(title).font(.system(size: 12)).lineLimit(1)
             }
             .frame(maxWidth: 240)

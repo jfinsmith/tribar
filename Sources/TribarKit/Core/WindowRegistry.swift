@@ -10,6 +10,8 @@ public final class WindowRegistry: ObservableObject {
     /// Most recently focused first.
     @Published public private(set) var windows: [WindowInfo] = []
     @Published public private(set) var focusedWindowID: UInt32?
+    /// Bundle identifiers of the running apps that have a Dock presence.
+    @Published public private(set) var runningBundleIDs: Set<String> = []
     /// Counts completed refreshes, so tests can wait for fresh data.
     public private(set) var generation: Int = 0
 
@@ -75,8 +77,9 @@ public final class WindowRegistry: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
-            let apps = Self.captureApps(excluding: self.ownPID)
-            self.queue.async { self.refresh(apps: apps) }
+            // App lookups talk to a system service, so they stay off the main thread.
+            let ownPID = self.ownPID
+            self.queue.async { self.refresh(apps: Self.captureApps(excluding: ownPID)) }
         }
     }
 
@@ -187,8 +190,10 @@ public final class WindowRegistry: ObservableObject {
 
         let snapshot = result
         let focusedID = focused
+        let running = Set(apps.compactMap(\.bundleID))
         DispatchQueue.main.async {
             self.generation += 1
+            if self.runningBundleIDs != running { self.runningBundleIDs = running }
             if self.windows != snapshot { self.windows = snapshot }
             if self.focusedWindowID != focusedID { self.focusedWindowID = focusedID }
         }

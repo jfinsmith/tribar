@@ -37,6 +37,29 @@ enum GlassSurface {
     }
 }
 
+/// An app icon drawn from `IconCache`, with a quiet placeholder until the bitmap is ready.
+struct AppIcon: View {
+    let source: IconCache.Source
+    @ObservedObject private var cache = IconCache.shared
+
+    init(pid: Int32) { source = .pid(pid) }
+    init(bundleID: String) { source = .bundleID(bundleID) }
+
+    var body: some View {
+        if let image = cache.image(source) {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+        } else {
+            GeometryReader { proxy in
+                RoundedRectangle(cornerRadius: proxy.size.width * 0.22, style: .continuous)
+                    .fill(Color.primary.opacity(0.10))
+            }
+        }
+    }
+}
+
 /// A borderless panel that floats over other apps without taking them out of focus.
 class OverlayPanel: NSPanel {
     var allowsKey = false

@@ -23,16 +23,29 @@ public enum PinnedApps {
         return result
     }
 
-    public static func resolve(_ bundleIDs: [String], running: Set<String>, badges: [String: String]) -> [PinnedApp] {
+    /// Display names for bundle identifiers; apps that are not installed are left out.
+    /// Asks a system service, so call it off the main thread.
+    public static func names(for bundleIDs: [String]) -> [String: String] {
+        var names: [String: String] = [:]
+        for bundleID in bundleIDs {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { continue }
+            names[bundleID] = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return names
+    }
+
+    public static func resolve(_ bundleIDs: [String], names: [String: String], running: Set<String>,
+                               badges: [String: String]) -> [PinnedApp] {
         bundleIDs.compactMap { bundleID in
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-            let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            guard let name = names[bundleID] else { return nil }
             return PinnedApp(bundleID: bundleID, name: name, isRunning: running.contains(bundleID), badge: badges[bundleID])
         }
     }
 
     public static func launch(_ bundleID: String) {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
     }
 }

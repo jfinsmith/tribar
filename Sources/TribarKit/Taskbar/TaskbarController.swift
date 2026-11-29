@@ -37,6 +37,8 @@ public final class TaskbarController {
     private var nextSequence = 0
     private var nudgeAttempts: [UInt32: Int] = [:]
     private var nudgeFrames: [UInt32: CGRect] = [:]
+    private var pinNames: [String: String] = [:]
+    private var pinNamesFor: [String] = []
     private var previewPanel: OverlayPanel?
     private var previewWork: DispatchWorkItem?
     private var started = false
@@ -55,9 +57,9 @@ public final class TaskbarController {
         guard !started else { return }
         started = true
         rebuild()
-        registry.$windows.combineLatest(registry.$focusedWindowID)
+        registry.$windows.combineLatest(registry.$focusedWindowID, registry.$runningBundleIDs)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in self?.update() }
+            .sink { [weak self] _, _, _ in self?.update() }
             .store(in: &cancellables)
         let center = NotificationCenter.default
         notificationTokens.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
@@ -170,8 +172,9 @@ public final class TaskbarController {
         firstSeen = firstSeen.filter { liveIDs.contains($0.key) }
         thumbnails.prune(keeping: liveIDs)
 
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let pins = PinnedApps.resolve(settings.pinnedBundleIDs, running: running, badges: badges.badges)
+        resolvePinNamesIfNeeded()
+        let pins = PinnedApps.resolve(settings.pinnedBundleIDs, names: pinNames, running: registry.runningBundleIDs,
+                                      badges: badges.badges)
         for bar in bars {
             let items = TaskbarLogic.items(windows: windows, screenFrame: bar.screenFrame, isMainScreen: bar.isMain,
                                            allSpaces: settings.taskbarAllSpaces, focusedID: registry.focusedWindowID,
@@ -180,6 +183,20 @@ public final class TaskbarController {
             if bar.model.pins != pins { bar.model.pins = pins }
         }
         if settings.taskbarKeepWindowsClear { keepWindowsClear(windows) }
+    }
+
+    /// Looks up the pinned apps' names in the background whenever the list of pins changes.
+    private func resolvePinNamesIfNeeded() {
+        let wanted = settings.pinnedBundleIDs
+        guard wanted != pinNamesFor else { return }
+        pinNamesFor = wanted
+        DispatchQueue.global(qos: .userInitiated).async {
+            let names = PinnedApps.names(for: wanted)
+            DispatchQueue.main.async {
+                self.pinNames = names
+                self.update()
+            }
+        }
     }
 
     // MARK: Actions

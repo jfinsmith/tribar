@@ -157,8 +157,7 @@ private struct MenuBarRow: View {
         HStack(spacing: 0) {
             Button(action: action) {
                 HStack(spacing: 9) {
-                    Image(nsImage: IconCache.shared.icon(pid: entry.pid))
-                        .resizable()
+                    AppIcon(pid: entry.pid)
                         .frame(width: 20, height: 20)
                     Text(entry.label)
                         .font(.system(size: 13))

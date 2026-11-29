@@ -212,13 +212,14 @@ public final class MenuBarController: NSObject {
             return
         }
         scanning = true
-        let apps = NSWorkspace.shared.runningApplications.map {
-            MenuBarApp(pid: $0.processIdentifier, name: $0.localizedName ?? "", bundleID: $0.bundleIdentifier,
-                       executablePath: $0.executableURL?.path)
-        }
         let ownPID = self.ownPID
         let readSwitches = mode == .systemSwitches
         queue.async {
+            // App lookups talk to a system service, so they stay off the main thread.
+            let apps = NSWorkspace.shared.runningApplications.map {
+                MenuBarApp(pid: $0.processIdentifier, name: $0.localizedName ?? "", bundleID: $0.bundleIdentifier,
+                           executablePath: $0.executableURL?.path)
+            }
             let result = MenuBarScanner.scan(apps: apps, ownPID: ownPID)
             let tracked = readSwitches ? MenuBarSwitches.entries() : []
             DispatchQueue.main.async {

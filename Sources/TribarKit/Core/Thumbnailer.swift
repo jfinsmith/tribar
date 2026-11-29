@@ -55,33 +55,77 @@ public final class Thumbnailer: ObservableObject {
     }
 }
 
-/// App icons by process, cached.
-public final class IconCache {
+/// App icons as plain bitmaps, prepared off the main thread.
+///
+/// Drawing an `NSImage` icon directly can make the main thread wait on the system's icon
+/// service, which stalls for seconds when its cache is cold. Views therefore only ever draw
+/// bitmaps from this cache, and show a placeholder until one is ready.
+public final class IconCache: ObservableObject {
     public static let shared = IconCache()
-    private var byPID: [Int32: NSImage] = [:]
-    private var byBundle: [String: NSImage] = [:]
 
-    public func icon(pid: Int32) -> NSImage {
-        if let cached = byPID[pid] { return cached }
-        let image = NSRunningApplication(processIdentifier: pid)?.icon
-            ?? NSWorkspace.shared.icon(for: .application)
-        byPID[pid] = image
-        return image
+    public enum Source: Hashable {
+        case pid(Int32)
+        case bundleID(String)
     }
 
-    public func icon(bundleID: String) -> NSImage {
-        if let cached = byBundle[bundleID] { return cached }
-        let image: NSImage
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            image = NSWorkspace.shared.icon(forFile: url.path)
-        } else {
-            image = NSWorkspace.shared.icon(for: .application)
+    /// Bumped whenever an icon becomes available, so views redraw.
+    @Published public private(set) var revision = 0
+    private var images: [Source: CGImage] = [:]
+    private var pending = Set<Source>()
+    private let queue = DispatchQueue(label: "tribar.icons", qos: .userInitiated)
+    private static let pixels = 160
+
+    /// The icon if it is ready. Otherwise starts preparing it and returns nil.
+    public func image(_ source: Source) -> CGImage? {
+        if let image = images[source] { return image }
+        guard !pending.contains(source) else { return nil }
+        pending.insert(source)
+        queue.async {
+            let image = Self.load(source)
+            DispatchQueue.main.async {
+                self.pending.remove(source)
+                guard let image else { return }
+                self.images[source] = image
+                self.revision += 1
+            }
         }
-        byBundle[bundleID] = image
-        return image
+        return nil
     }
 
     public func forget(pid: Int32) {
-        byPID[pid] = nil
+        images[.pid(pid)] = nil
+    }
+
+    private static func load(_ source: Source) -> CGImage? {
+        let icon: NSImage
+        switch source {
+        case .pid(let pid):
+            let app = NSRunningApplication(processIdentifier: pid)
+            if let url = app?.bundleURL {
+                icon = NSWorkspace.shared.icon(forFile: url.path)
+            } else {
+                icon = app?.icon ?? NSWorkspace.shared.icon(for: .application)
+            }
+        case .bundleID(let bundleID):
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                icon = NSWorkspace.shared.icon(forFile: url.path)
+            } else {
+                icon = NSWorkspace.shared.icon(for: .application)
+            }
+        }
+        return render(icon, pixels: pixels)
+    }
+
+    private static func render(_ image: NSImage, pixels: Int) -> CGImage? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        let size = NSSize(width: pixels, height: pixels)
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
     }
 }

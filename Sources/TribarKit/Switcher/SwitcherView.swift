@@ -53,9 +53,7 @@ private struct SwitcherCell: View {
                         .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
                         .opacity(window.isMinimized || window.isAppHidden ? 0.6 : 1)
                 } else {
-                    Image(nsImage: IconCache.shared.icon(pid: window.pid))
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
+                    AppIcon(pid: window.pid)
                         .frame(width: layout.thumbnail.height * 0.72, height: layout.thumbnail.height * 0.72)
                 }
                 if let marker {
@@ -76,8 +74,7 @@ private struct SwitcherCell: View {
 
             HStack(spacing: 6) {
                 if image != nil {
-                    Image(nsImage: IconCache.shared.icon(pid: window.pid))
-                        .resizable()
+                    AppIcon(pid: window.pid)
                         .frame(width: 18, height: 18)
                 }
                 Text(window.displayTitle)

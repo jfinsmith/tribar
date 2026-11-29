@@ -22,10 +22,9 @@ final class DockBadges {
     }
 
     private func poll() {
-        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
-        let pid = dock.processIdentifier
         queue.async {
-            let result = Self.read(pid: pid)
+            guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
+            let result = Self.read(pid: dock.processIdentifier)
             DispatchQueue.main.async {
                 guard result != self.badges else { return }
                 self.badges = result
