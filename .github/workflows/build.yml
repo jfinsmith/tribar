@@ -1,0 +1,64 @@
+name: Build and test
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Unit tests
+        run: swift test 2>&1 | tail -60
+      - name: Package
+        run: |
+          VERSION="0.1.0"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
+          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/package.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tribar-app
+          path: dist/Tribar.app.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tribar-dmg
+          path: dist/*.dmg
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tribar-app
+          path: dist
+      - name: Unpack
+        run: |
+          sw_vers
+          tar -C dist -xzf dist/Tribar.app.tar.gz
+          codesign --verify --strict --verbose=2 dist/Tribar.app
+      - name: End-to-end test
+        run: Scripts/smoke.sh "$PWD/dist/Tribar.app" "$PWD/smoke-out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke-out
