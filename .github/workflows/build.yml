@@ -68,7 +68,9 @@ jobs:
           # A compact copy of the results (JPEG screenshots and state files) for reading from the run log.
           mkdir -p smoke-log
           cp smoke-out/*.json smoke-out/*.txt smoke-out/*.log smoke-log/ 2>/dev/null || true
-          [ -f smoke-log/sample-switcher.txt ] && head -c 60000 smoke-log/sample-switcher.txt > smoke-log/sample.tmp && mv smoke-log/sample.tmp smoke-log/sample-switcher.txt || true
+          for f in smoke-log/stall-*.txt; do
+            [ -f "$f" ] && head -c 80000 "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true
+          done
           for f in smoke-out/*.png; do
             [ -f "$f" ] || continue
             sips -s format jpeg -s formatOptions 45 "$f" --out "smoke-log/$(basename "${f%.png}").jpg" >/dev/null 2>&1 || true

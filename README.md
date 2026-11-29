@@ -17,6 +17,12 @@ Works on macOS 14 and later, on Apple silicon and Intel.
 1. Download `Tribar-<version>.dmg` from the latest build and drag Tribar to Applications.
 2. Open Tribar. This build is not notarised by Apple, so macOS blocks the first launch:
    open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
+   If you prefer the Terminal, this does the same:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Tribar.app
+   ```
+
 3. Tribar's settings window opens on the Permissions tab. Grant **Accessibility**; the
    switcher, taskbar and count button start as soon as you do.
 4. Optional: grant **Screen Recording** for window thumbnails, then reopen Tribar. Without
@@ -65,6 +71,8 @@ How icons are hidden depends on the macOS version, because macOS 27 changed the 
 
 - Not notarised. A paid Apple Developer account is needed to remove the first-launch warning.
 - Windows on other Spaces rely on private macOS calls and may stop appearing after a macOS update.
+- With Screen Recording granted, macOS may ask from time to time whether Tribar may keep
+  capturing the screen. That prompt comes from macOS and cannot be switched off by an app.
 - While a password field has secure input on, macOS withholds key presses from every app,
   so the switcher shortcut does nothing until you leave the field.
 - Icons of Apple's own controls (Wi-Fi, Sound and so on) are hidden from System Settings ›

@@ -12,6 +12,8 @@ public final class SwitcherController {
     private var panel: OverlayPanel?
     private var showWork: DispatchWorkItem?
     private var mouseAtShow: NSPoint = .zero
+    private var modifierTimer: Timer?
+    private var modifierMisses = 0
     private var replacedSystemSwitcher = false
 
     public private(set) var isActive = false
@@ -126,7 +128,9 @@ public final class SwitcherController {
 
     // MARK: Session
 
-    public func begin(reverse: Bool = false) {
+    /// Starts a switching session. With `watchModifier`, the session also ends when the
+    /// shortcut's modifier is found to be up, in case its release event never arrived.
+    public func begin(reverse: Bool = false, watchModifier: Bool = true) {
         guard !isActive else { return }
         let windows = SwitcherLogic.candidates(from: registry.windows, includeOtherSpaces: settings.switcherAllSpaces)
         guard !windows.isEmpty else { return }
@@ -142,6 +146,26 @@ public final class SwitcherController {
         let work = DispatchWorkItem { [weak self] in self?.present(on: screen) }
         showWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + showDelay, execute: work)
+        if watchModifier { startModifierWatch() }
+    }
+
+    /// macOS can drop the key-release event (a busy system switches an event tap off for a
+    /// moment; password fields hide keys entirely). Without this check the switcher would
+    /// stay open with nothing held down.
+    private func startModifierWatch() {
+        modifierTimer?.invalidate()
+        modifierMisses = 0
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self, self.isActive else { return }
+            if CGEventSource.flagsState(.combinedSessionState).contains(self.modifier) {
+                self.modifierMisses = 0
+            } else {
+                self.modifierMisses += 1
+                if self.modifierMisses >= 3 { self.commit() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        modifierTimer = timer
     }
 
     public func step(_ delta: Int) {
@@ -168,6 +192,8 @@ public final class SwitcherController {
     }
 
     private func dismiss() {
+        modifierTimer?.invalidate()
+        modifierTimer = nil
         showWork?.cancel()
         showWork = nil
         isActive = false

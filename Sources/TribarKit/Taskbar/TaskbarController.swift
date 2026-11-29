@@ -304,6 +304,9 @@ public final class TaskbarController {
         }
     }
 
+    /// Bundle id to badge text, as last read from the Dock.
+    public var badgeSnapshot: [String: String] { badges.badges }
+
     public func activateItem(matching text: String) -> Bool {
         for bar in bars {
             if let item = bar.model.items.first(where: { "\($0.appName): \($0.title)".localizedCaseInsensitiveContains(text) }) {

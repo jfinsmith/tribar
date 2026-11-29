@@ -11,7 +11,14 @@ export TRIBAR_TEST_HOOKS=1
 export TRIBAR_TEST_DUMP="$OUT/state.json"
 
 shot() { screencapture -x "$OUT/$1.png" 2>/dev/null || true; }
-dump() { "$BIN" --test dump && cp "$TRIBAR_TEST_DUMP" "$OUT/$1.json"; }
+dump() {
+    if "$BIN" --test dump; then
+        cp "$TRIBAR_TEST_DUMP" "$OUT/$1.json"
+    else
+        # The app did not answer: record what its threads are doing.
+        sample "$APP_PID" 2 -file "$OUT/stall-$1.txt" >/dev/null 2>&1 || true
+    fi
+}
 cmd() { "$BIN" --test "$@"; }
 
 defaults delete app.tribar.Tribar >/dev/null 2>&1 || true
@@ -44,9 +51,6 @@ shot 01-launch
 # Switcher, driven by real key events through the event tap.
 "$BIN" --keys "opt+ tab sleep:2.5 tab sleep:2.0 opt-" &
 KEYS_PID=$!
-# A stack sample of the first appearance, kept for diagnosing stalls.
-( sample "$APP_PID" 2 -file "$OUT/sample-switcher.txt" >/dev/null 2>&1 \
-    || sudo -n sample "$APP_PID" 2 -file "$OUT/sample-switcher.txt" >/dev/null 2>&1 || true ) &
 sleep 1.6
 dump 02-switcher-open
 shot 02-switcher-open

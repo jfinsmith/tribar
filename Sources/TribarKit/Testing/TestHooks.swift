@@ -27,7 +27,7 @@ final class TestHooks: NSObject {
         switch command {
         case "dump": dump()
         case "refresh": WindowRegistry.shared.scheduleRefresh(after: 0)
-        case "switcher-begin": app.switcher?.begin(reverse: argument == "reverse")
+        case "switcher-begin": app.switcher?.begin(reverse: argument == "reverse", watchModifier: false)
         case "switcher-next": app.switcher?.step(1)
         case "switcher-commit": app.switcher?.commit()
         case "switcher-cancel": app.switcher?.cancel()
@@ -105,6 +105,7 @@ final class TestHooks: NSObject {
                 ["frame": rect(bar.frame), "visible": bar.visible, "items": bar.items,
                  "focused": bar.focused ?? "", "pins": bar.pins]
             }
+            state["badges"] = taskbar.badgeSnapshot.map { "\($0.key)=\($0.value)" }.sorted()
         }
         if let menuBar = app.menuBar {
             state["menubar"] = menuBar.state

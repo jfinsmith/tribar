@@ -163,6 +163,8 @@ if dock:
     check("quitting restores the Dock setting", dock_setting("dock-autohide-after.txt") == dock_setting("dock-autohide-before.txt"),
           f"before={dock_setting('dock-autohide-before.txt')!r} after={dock_setting('dock-autohide-after.txt')!r}")
 
+if dock:
+    print("note: Dock badges read:", dock.get("badges"))
 print(f"\nmacOS {major}: {len(passes)} passed, {len(failures)} failed")
 for label in passes:
     print("  PASS", label)
