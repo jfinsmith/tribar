@@ -62,3 +62,16 @@ jobs:
         with:
           name: smoke-${{ matrix.os }}
           path: smoke-out
+      - name: Results in the log
+        if: always()
+        run: |
+          # A compact copy of the results (JPEG screenshots and state files) for reading from the run log.
+          mkdir -p smoke-log
+          cp smoke-out/*.json smoke-out/*.txt smoke-out/*.log smoke-log/ 2>/dev/null || true
+          for f in smoke-out/*.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 45 "$f" --out "smoke-log/$(basename "${f%.png}").jpg" >/dev/null 2>&1 || true
+          done
+          echo "=====BEGIN-RESULTS====="
+          tar czf - smoke-log | base64 -b 76
+          echo "=====END-RESULTS====="

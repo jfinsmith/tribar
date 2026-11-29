@@ -53,6 +53,9 @@ sleep 1.2
 dump 05-quick-tap
 
 # Taskbar: click a button to focus, click again to minimize.
+cmd taskbar-activate tribar-alpha
+sleep 1.5
+dump 05b-taskbar-other
 cmd taskbar-activate Calculator
 sleep 1.5
 dump 06-taskbar-focus

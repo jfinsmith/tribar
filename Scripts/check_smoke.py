@@ -23,6 +23,12 @@ def read(name):
     return open(path).read().strip() if os.path.exists(path) else ""
 
 
+def dock_setting(name):
+    """The Dock's autohide value, with 'never set' normalised so two reads compare equal."""
+    text = read(name)
+    return "unset" if "does not exist" in text else text
+
+
 def check(label, condition, detail=""):
     (passes if condition else failures).append(label + (f" ({detail})" if detail and not condition else ""))
 
@@ -71,6 +77,9 @@ if quick and committed:
           f"before={committed['registry']['focused']} after={quick['registry']['focused']}")
     check("a quick tap leaves no panel", not quick["switcher"]["visible"])
 
+other = load("05b-taskbar-other")
+if other:
+    check("taskbar click focuses another window", "tribar-alpha" in other["registry"]["focused"], other["registry"]["focused"])
 focus = load("06-taskbar-focus")
 minimized = load("07-taskbar-minimized")
 restored = load("08-taskbar-restored")
@@ -109,10 +118,10 @@ if settings:
 dock = load("14-dock-hidden")
 if dock:
     check("Dock is hidden on request", dock["dockHiddenByTribar"])
-    check("Dock autohide is on while hidden", read("dock-autohide-during.txt") == "1", read("dock-autohide-during.txt"))
+    check("Dock autohide is on while hidden", dock_setting("dock-autohide-during.txt") == "1", dock_setting("dock-autohide-during.txt"))
     check("taskbar sits on the screen edge with the Dock hidden", abs(dock["taskbar"][0]["frame"][1]) < 1, str(dock["taskbar"][0]["frame"]))
-    check("quitting restores the Dock setting", read("dock-autohide-after.txt") == read("dock-autohide-before.txt"),
-          f"before={read('dock-autohide-before.txt')!r} after={read('dock-autohide-after.txt')!r}")
+    check("quitting restores the Dock setting", dock_setting("dock-autohide-after.txt") == dock_setting("dock-autohide-before.txt"),
+          f"before={dock_setting('dock-autohide-before.txt')!r} after={dock_setting('dock-autohide-after.txt')!r}")
 
 print(f"\nmacOS {major}: {len(passes)} passed, {len(failures)} failed")
 for label in passes:
