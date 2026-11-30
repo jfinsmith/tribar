@@ -118,12 +118,6 @@ cmd set taskbarTint=none
 cmd set taskbarAlignment=leading
 cmd set taskbarShowsLabels=1
 
-# One button per app.
-cmd set taskbarGroupsByApp=1
-sleep 2
-dump 08e-taskbar-grouped
-cmd set taskbarGroupsByApp=0
-
 # More windows than fit in one row: the bar grows to two.
 for name in gamma delta epsilon zeta; do echo "$name" > "/tmp/tribar-$name.txt"; done
 open -a TextEdit /tmp/tribar-gamma.txt /tmp/tribar-delta.txt /tmp/tribar-epsilon.txt /tmp/tribar-zeta.txt
@@ -134,6 +128,14 @@ cmd set taskbarSecondRow=0
 sleep 2
 dump 08g-taskbar-one-row
 cmd set taskbarSecondRow=1
+
+# One button per app.
+cmd set taskbarGroupsByApp=1
+sleep 2
+dump 08e-taskbar-grouped
+shot 08e-taskbar-grouped
+cmd set taskbarGroupsByApp=0
+sleep 1
 
 # The clock opens a popup with the calendar, today's events and tasks.
 cmd agenda-toggle
