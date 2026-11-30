@@ -256,6 +256,7 @@ public final class TaskbarController {
             self?.toggleClipboard(anchor: Self.screenRect(of: frame, in: panel))
         }
         model.onShowDesktop = { [weak self] in self?.toggleShowDesktop() }
+        model.onHidePart = { [weak self] part in self?.hidePart(part) }
         model.onTrayClick = { [weak self, weak panel] frame in
             guard let panel else { return }
             self?.openTray?(Self.screenRect(of: frame, in: panel))
@@ -299,20 +300,20 @@ public final class TaskbarController {
                                         fontSize: appearance.fontSize)
             let width = bar.area.width - appearance.inset * 2
             let font = single.fontSize
-            var fixed: CGFloat = 20 + 12
-            if appearance.showsStart { fixed += 46 }
-            if appearance.showsPins, !pins.isEmpty { fixed += CGFloat(pins.count) * (single.pinIconSize + 14) + 14 }
+            var fixed: CGFloat = 12 + 10
+            if appearance.showsStart { fixed += min(single.totalHeight - 10, 26) + 11 }
+            if appearance.showsPins, !pins.isEmpty { fixed += CGFloat(pins.count) * (single.pinIconSize + 7) + 10 }
             if appearance.showsClock {
-                fixed += appearance.clockShowsDate && single.clockOnOneLine ? font * 13 + 20 : font * 7 + 20
+                fixed += appearance.clockShowsDate && single.clockOnOneLine ? font * 12 + 16 : font * 6.5 + 14
             }
-            if appearance.showsShowDesktop { fixed += font + 28 }
-            if appearance.showsTray, trayCount != nil { fixed += font * 3 + 26 }
+            if appearance.showsShowDesktop { fixed += font + 19 }
+            if appearance.showsTray, trayCount != nil { fixed += font * 2.6 + 12 }
             for widget in appearance.widgets {
                 switch widget {
-                case .media: fixed += (font + 12) * 3
-                case .cpu: fixed += font * 4 + 14
-                case .battery: fixed += BatteryMonitor.shared.state == nil ? 0 : font * 4.5 + 14
-                case .keepAwake, .clipboard: fixed += font + 16
+                case .media: fixed += (font + 9) * 3
+                case .cpu: fixed += font * 3.4 + 12
+                case .battery: fixed += BatteryMonitor.shared.state == nil ? 0 : font * 4.4 + 12
+                case .keepAwake, .clipboard: fixed += font + 11
                 }
             }
             let rowCount = TaskbarLogic.rowCount(buttonCount: buttons.count, availableWidth: width - fixed,
@@ -475,6 +476,18 @@ public final class TaskbarController {
     private func hidePreview() {
         previewWork?.cancel()
         previewPanel?.orderOut(nil)
+    }
+
+    /// Switches off one optional part of the bar, from its right-click menu.
+    private func hidePart(_ part: String) {
+        switch part {
+        case "start": settings.startEnabled = false
+        case "tray": settings.taskbarShowsTray = false
+        case "showDesktop": settings.taskbarShowsShowDesktop = false
+        case "clock": settings.taskbarShowsClock = false
+        default:
+            if let widget = TaskbarWidget(rawValue: part) { settings.setWidget(widget, on: false) }
+        }
     }
 
     // MARK: Popups

@@ -1,5 +1,13 @@
 # Tribar release notes
 
+## 0.3.1
+
+### Taskbar
+
+- Tighter spacing throughout, so pinned apps, widgets and the clock take less room and window buttons get more.
+- Right-click the Start button, a widget, the hidden-icons count, Show Desktop or the clock and choose Hide from Taskbar.
+- The switches for the clock, Show Desktop and the hidden-icons count now sit together in Settings › Taskbar › Next to the clock.
+
 ## 0.3.0
 
 ### Start menu
