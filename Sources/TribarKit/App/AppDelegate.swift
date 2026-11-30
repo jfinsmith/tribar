@@ -85,6 +85,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if taskbar == nil {
                 let controller = TaskbarController()
                 controller.openSettings = { SettingsWindow.shared.show() }
+                controller.openTray = { [weak self] frame in self?.menuBar?.toggleDropdown(above: frame) }
                 taskbar = controller
             }
             taskbar?.start()
@@ -97,12 +98,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if menuBar == nil {
                 let controller = MenuBarController()
                 controller.openSettings = { SettingsWindow.shared.show() }
+                controller.onCountChange = { [weak self] count in self?.taskbar?.setTrayCount(count) }
                 menuBar = controller
             }
             menuBar?.start()
+            taskbar?.setTrayCount(menuBar?.hidden.count)
         } else {
             menuBar?.stop()
+            taskbar?.setTrayCount(nil)
         }
+
+        if !settings.useThumbnails { Thumbnailer.shared.clear() }
     }
 
     // MARK: Signals

@@ -354,3 +354,189 @@ final class UpdateLogicTests: XCTestCase {
         }
     }
 }
+
+final class TaskbarLayoutTests: XCTestCase {
+    private func item(_ id: UInt32, pid: Int32, focused: Bool = false, minimized: Bool = false) -> TaskbarItem {
+        TaskbarItem(id: id, pid: pid, bundleID: "app.\(pid)", appName: "App\(pid)", title: "W\(id)",
+                    isMinimized: minimized, isFocused: focused, badge: nil)
+    }
+
+    func testUngroupedButtonsAreOnePerWindow() {
+        let buttons = TaskbarLogic.buttons(from: [item(1, pid: 10), item(2, pid: 10), item(3, pid: 20)], groupByApp: false)
+        XCTAssertEqual(buttons.map(\.id), ["window-1", "window-2", "window-3"])
+        XCTAssertEqual(buttons.map(\.title), ["W1", "W2", "W3"])
+    }
+
+    func testGroupedButtonsAreOnePerAppInFirstWindowOrder() {
+        let items = [item(1, pid: 10), item(2, pid: 20), item(3, pid: 10, focused: true), item(4, pid: 30, minimized: true)]
+        let buttons = TaskbarLogic.buttons(from: items, groupByApp: true)
+        XCTAssertEqual(buttons.map(\.id), ["app-10", "app-20", "app-30"])
+        XCTAssertEqual(buttons.map(\.windows.count), [2, 1, 1])
+        XCTAssertEqual(buttons[0].title, "App10")
+        XCTAssertEqual(buttons[1].title, "W2")
+        XCTAssertTrue(buttons[0].isFocused)
+        XCTAssertEqual(buttons[0].primary.id, 3)
+        XCTAssertFalse(buttons[0].isMinimized)
+        XCTAssertTrue(buttons[2].isMinimized)
+    }
+
+    func testGroupedClickStepsThroughTheAppsWindows() {
+        let unfocused = TaskbarLogic.buttons(from: [item(1, pid: 10), item(2, pid: 10), item(3, pid: 10)], groupByApp: true)[0]
+        XCTAssertEqual(TaskbarLogic.nextWindow(in: unfocused).id, 1)
+        let middle = TaskbarLogic.buttons(from: [item(1, pid: 10), item(2, pid: 10, focused: true), item(3, pid: 10)], groupByApp: true)[0]
+        XCTAssertEqual(TaskbarLogic.nextWindow(in: middle).id, 3)
+        let last = TaskbarLogic.buttons(from: [item(1, pid: 10), item(2, pid: 10), item(3, pid: 10, focused: true)], groupByApp: true)[0]
+        XCTAssertEqual(TaskbarLogic.nextWindow(in: last).id, 1)
+    }
+
+    func testSecondRowAppearsOnlyWhenButtonsDoNotFit() {
+        // 600 points fit five 116-point buttons with 4-point gaps.
+        XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 5, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
+        XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 6, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 2)
+        XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 6, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: false), 1)
+        XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 1, availableWidth: 10, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
+        XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 3, availableWidth: -50, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
+    }
+
+    func testRowsKeepOrderWithTheLongerRowOnTop() {
+        XCTAssertEqual(TaskbarLogic.rows([1, 2, 3, 4, 5], count: 2), [[1, 2, 3], [4, 5]])
+        XCTAssertEqual(TaskbarLogic.rows([1, 2, 3, 4], count: 2), [[1, 2], [3, 4]])
+        XCTAssertEqual(TaskbarLogic.rows([1, 2, 3], count: 1), [[1, 2, 3]])
+        XCTAssertEqual(TaskbarLogic.rows([1], count: 2), [[1]])
+        XCTAssertEqual(TaskbarLogic.rows([Int](), count: 2), [[]])
+    }
+
+    func testMetricsScaleWithHeight() {
+        let small = TaskbarMetrics(height: 32, rows: 1, showsLabels: true)
+        let normal = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
+        let large = TaskbarMetrics(height: 68, rows: 1, showsLabels: true)
+        XCTAssertEqual(normal.totalHeight, 46)
+        XCTAssertEqual(normal.iconSize, 22)
+        XCTAssertEqual(normal.fontSize, 12)
+        XCTAssertLessThan(small.iconSize, normal.iconSize)
+        XCTAssertGreaterThan(large.iconSize, normal.iconSize)
+        XCTAssertLessThanOrEqual(large.fontSize, 15)
+        XCTAssertGreaterThanOrEqual(small.fontSize, 10)
+        for metrics in [small, normal, large] {
+            XCTAssertLessThan(metrics.buttonHeight, metrics.rowHeight)
+            XCTAssertLessThan(metrics.iconSize, metrics.buttonHeight)
+        }
+    }
+
+    func testTwoRowsAreShorterThanTwiceOneRow() {
+        let one = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
+        let two = TaskbarMetrics(height: 46, rows: 2, showsLabels: true)
+        XCTAssertEqual(two.rows, 2)
+        XCTAssertGreaterThan(two.totalHeight, one.totalHeight)
+        XCTAssertLessThan(two.totalHeight, one.totalHeight * 2)
+        XCTAssertEqual(two.totalHeight, two.rowHeight * 2 + TaskbarMetrics.rowGap)
+        XCTAssertEqual(TaskbarMetrics(height: 46, rows: 9, showsLabels: true).rows, 2)
+        // Icon-only buttons are roughly square and much narrower than labelled ones.
+        XCTAssertLessThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: false).minButtonWidth, one.minButtonWidth / 2)
+    }
+
+    func testFloatingStyleHasInsetAndRoundCorners() {
+        var appearance = TaskbarAppearance()
+        XCTAssertEqual(appearance.inset, 0)
+        XCTAssertEqual(appearance.cornerRadius, 0)
+        appearance.style = .floating
+        XCTAssertEqual(appearance.inset, 8)
+        XCTAssertEqual(appearance.cornerRadius, 17)
+        appearance.height = 68
+        XCTAssertEqual(appearance.cornerRadius, 20)
+    }
+
+    func testSwitcherSizesAndSameAppFilter() {
+        let screen = CGSize(width: 1512, height: 944)
+        XCTAssertEqual(SwitcherLayout.compute(count: 3, screen: screen, maxThumbnailWidth: SwitcherSize.small.maxThumbnailWidth).thumbnail.width, 160)
+        XCTAssertEqual(SwitcherLayout.compute(count: 3, screen: screen, maxThumbnailWidth: SwitcherSize.large.maxThumbnailWidth).thumbnail.width, 272)
+        // Large thumbnails still shrink to fit a crowded screen.
+        let crowded = SwitcherLayout.compute(count: 30, screen: screen, maxThumbnailWidth: 272)
+        XCTAssertLessThan(crowded.thumbnail.width, 272)
+        XCTAssertLessThanOrEqual(crowded.panel.width, screen.width)
+
+        let windows = [WindowInfo(id: 1, pid: 10, appName: "A", title: "1", focusStamp: 3),
+                       WindowInfo(id: 2, pid: 20, appName: "B", title: "2", focusStamp: 2),
+                       WindowInfo(id: 3, pid: 10, appName: "A", title: "3", focusStamp: 1)]
+        XCTAssertEqual(SwitcherLogic.candidates(from: windows, includeOtherSpaces: true, onlyPID: 10).map(\.id), [1, 3])
+        XCTAssertEqual(SwitcherLogic.candidates(from: windows, includeOtherSpaces: true, onlyPID: 99).count, 0)
+    }
+}
+
+final class AgendaLogicTests: XCTestCase {
+    private var calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.firstWeekday = 1
+        return calendar
+    }()
+
+    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    func testMonthGridStartsOnTheRightWeekday() {
+        // November 2026 starts on a Sunday and has 30 days.
+        let november = AgendaLogic.monthGrid(containing: date(2026, 11, 30), calendar: calendar)
+        XCTAssertEqual(november.count, 5)
+        XCTAssertEqual(november[0], [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(november[4], [29, 30, nil, nil, nil, nil, nil])
+        // December 2026 starts on a Tuesday.
+        let december = AgendaLogic.monthGrid(containing: date(2026, 12, 1), calendar: calendar)
+        XCTAssertEqual(december[0], [nil, nil, 1, 2, 3, 4, 5])
+        XCTAssertEqual(december.last?.compactMap { $0 }.last, 31)
+        XCTAssertTrue(december.allSatisfy { $0.count == 7 })
+    }
+
+    func testMonthGridFollowsTheFirstDayOfTheWeek() {
+        var monday = calendar
+        monday.firstWeekday = 2
+        let november = AgendaLogic.monthGrid(containing: date(2026, 11, 15), calendar: monday)
+        XCTAssertEqual(november[0], [nil, nil, nil, nil, nil, nil, 1])
+        XCTAssertEqual(AgendaLogic.weekdaySymbols(calendar: monday).count, 7)
+        XCTAssertEqual(AgendaLogic.weekdaySymbols(calendar: monday).first, "M")
+        XCTAssertEqual(AgendaLogic.weekdaySymbols(calendar: calendar).first, "S")
+        // February 2027 has 28 days and starts on a Monday: exactly four rows.
+        XCTAssertEqual(AgendaLogic.monthGrid(containing: date(2027, 2, 10), calendar: monday).count, 4)
+    }
+
+    func testEventsSortAllDayFirstThenByStart() {
+        func event(_ title: String, _ hour: Int, allDay: Bool = false) -> AgendaEvent {
+            AgendaEvent(id: title, title: title, start: date(2026, 11, 30, hour), end: date(2026, 11, 30, hour + 1),
+                        isAllDay: allDay, calendarColor: [0, 0, 0], location: nil)
+        }
+        let sorted = AgendaLogic.sorted([event("Lunch", 12), event("Holiday", 0, allDay: true), event("Standup", 9)])
+        XCTAssertEqual(sorted.map(\.title), ["Holiday", "Standup", "Lunch"])
+    }
+
+    func testEventTimeText() {
+        let meeting = AgendaEvent(id: "m", title: "Meeting", start: date(2026, 11, 30, 9, 30), end: date(2026, 11, 30, 14, 5),
+                                  isAllDay: false, calendarColor: [0, 0, 0], location: nil)
+        XCTAssertEqual(AgendaLogic.timeText(for: meeting, uses24Hour: false, calendar: calendar), "9:30 AM – 2:05 PM")
+        XCTAssertEqual(AgendaLogic.timeText(for: meeting, uses24Hour: true, calendar: calendar), "09:30 – 14:05")
+        var allDay = meeting
+        allDay.isAllDay = true
+        XCTAssertEqual(AgendaLogic.timeText(for: allDay, uses24Hour: false, calendar: calendar), "All day")
+        var instant = meeting
+        instant.end = instant.start
+        XCTAssertEqual(AgendaLogic.timeText(for: instant, uses24Hour: true, calendar: calendar), "09:30")
+        XCTAssertEqual(AgendaLogic.clockText(date(2026, 11, 30, 0, 7), uses24Hour: false, timeZone: calendar.timeZone), "12:07 AM")
+    }
+
+    func testTasksSortDatedFirstAndOverdueIsDetected() {
+        let now = date(2026, 11, 30, 12)
+        let timedEarlier = AgendaTask(id: "a", title: "Call", due: date(2026, 11, 30, 9), hasDueTime: true, listName: "")
+        let timedLater = AgendaTask(id: "b", title: "Email", due: date(2026, 11, 30, 17), hasDueTime: true, listName: "")
+        let dayOnlyToday = AgendaTask(id: "c", title: "Laundry", due: date(2026, 11, 30), hasDueTime: false, listName: "")
+        let dayOnlyYesterday = AgendaTask(id: "d", title: "Bins", due: date(2026, 11, 29), hasDueTime: false, listName: "")
+        let undated = AgendaTask(id: "e", title: "Someday", due: nil, hasDueTime: false, listName: "")
+        let sorted = AgendaLogic.sorted([undated, timedLater, dayOnlyToday, timedEarlier, dayOnlyYesterday])
+        XCTAssertEqual(sorted.map(\.id), ["d", "c", "a", "b", "e"])
+        XCTAssertTrue(AgendaLogic.isOverdue(timedEarlier, now: now, calendar: calendar))
+        XCTAssertFalse(AgendaLogic.isOverdue(timedLater, now: now, calendar: calendar))
+        XCTAssertFalse(AgendaLogic.isOverdue(dayOnlyToday, now: now, calendar: calendar))
+        XCTAssertTrue(AgendaLogic.isOverdue(dayOnlyYesterday, now: now, calendar: calendar))
+        XCTAssertFalse(AgendaLogic.isOverdue(undated, now: now, calendar: calendar))
+    }
+}

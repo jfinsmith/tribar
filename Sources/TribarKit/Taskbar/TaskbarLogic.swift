@@ -12,6 +12,73 @@ public struct TaskbarItem: Identifiable, Equatable {
     public var badge: String?
 }
 
+/// One button on the bar: a single window, or every window of an app when grouping is on.
+public struct TaskbarButton: Identifiable, Equatable {
+    public var windows: [TaskbarItem]
+    public var isGroup: Bool
+
+    /// Stable while the button stays on the bar: the app for a group, the window otherwise.
+    public var id: String { isGroup ? "app-\(pid)" : "window-\(primary.id)" }
+    /// The window a click acts on first: the focused one, else the first.
+    public var primary: TaskbarItem { windows.first(where: \.isFocused) ?? windows[0] }
+    public var pid: Int32 { windows[0].pid }
+    public var bundleID: String? { windows[0].bundleID }
+    public var appName: String { windows[0].appName }
+    public var title: String { isGroup && windows.count > 1 ? appName : primary.title }
+    public var isFocused: Bool { windows.contains(where: \.isFocused) }
+    public var isMinimized: Bool { windows.allSatisfy(\.isMinimized) }
+    public var badge: String? { windows[0].badge }
+}
+
+/// How the bar is drawn, derived from the user's settings.
+public struct TaskbarAppearance: Equatable {
+    public var style: TaskbarStyle = .bar
+    public var height: CGFloat = 46
+    public var showsLabels = true
+    public var alignment: TaskbarAlignment = .leading
+    public var tint: TaskbarTint = .none
+    public var showsPins = true
+    public var showsTray = true
+    public var showsClock = true
+    public var clockShowsDate = true
+    public var clock24Hour = false
+
+    public init() {}
+
+    /// Space left around a floating bar.
+    public var inset: CGFloat { style == .floating ? 8 : 0 }
+    public var cornerRadius: CGFloat { style == .floating ? min(20, (height * 0.36).rounded()) : 0 }
+}
+
+/// Sizes that follow the bar's height, so one slider scales everything together.
+public struct TaskbarMetrics: Equatable {
+    public var rows: Int
+    public var rowHeight: CGFloat
+    public var totalHeight: CGFloat
+    public var iconSize: CGFloat
+    public var pinIconSize: CGFloat
+    public var fontSize: CGFloat
+    public var buttonHeight: CGFloat
+    public var labelledWidth: CGFloat
+    public var minButtonWidth: CGFloat
+
+    public static let rowGap: CGFloat = 2
+
+    public init(height: CGFloat, rows: Int, showsLabels: Bool) {
+        let rows = max(1, min(rows, 2))
+        self.rows = rows
+        // Two rows are each a little shorter than one, so the bar does not double in size.
+        rowHeight = rows == 1 ? height : max(28, (height * 0.74).rounded())
+        totalHeight = rows == 1 ? height : rowHeight * 2 + Self.rowGap
+        iconSize = (rowHeight * 0.48).rounded()
+        pinIconSize = (min(height, 52) * 0.60).rounded()
+        fontSize = min(max((rowHeight * 0.26).rounded(.toNearestOrEven), 10), 15)
+        buttonHeight = rowHeight - (rows == 1 ? 10 : 4)
+        labelledWidth = (height * 3.8).rounded()
+        minButtonWidth = showsLabels ? max(96, (height * 2.2).rounded()) : buttonHeight + 6
+    }
+}
+
 /// Pure taskbar rules, kept free of AppKit so they can be unit tested.
 public enum TaskbarLogic {
     /// The buttons for one display: its windows on the current Space, in the order they first appeared.
@@ -30,6 +97,40 @@ public enum TaskbarLogic {
                             isFocused: window.id == focusedID && !window.isMinimized,
                             badge: window.bundleID.flatMap { badges[$0] })
             }
+    }
+
+    /// Turns windows into buttons: one each, or one per app (in order of the app's first window).
+    public static func buttons(from items: [TaskbarItem], groupByApp: Bool) -> [TaskbarButton] {
+        guard groupByApp else { return items.map { TaskbarButton(windows: [$0], isGroup: false) } }
+        var order: [Int32] = []
+        var byApp: [Int32: [TaskbarItem]] = [:]
+        for item in items {
+            if byApp[item.pid] == nil { order.append(item.pid) }
+            byApp[item.pid, default: []].append(item)
+        }
+        return order.map { TaskbarButton(windows: byApp[$0] ?? [], isGroup: true) }
+    }
+
+    /// The window a click on a grouped button should bring forward: the next one after the
+    /// focused window, or the first when none of the app's windows is focused.
+    public static func nextWindow(in button: TaskbarButton) -> TaskbarItem {
+        guard let index = button.windows.firstIndex(where: \.isFocused) else { return button.windows[0] }
+        return button.windows[(index + 1) % button.windows.count]
+    }
+
+    /// One row normally; two when the buttons no longer fit at their smallest width.
+    public static func rowCount(buttonCount: Int, availableWidth: CGFloat, minButtonWidth: CGFloat,
+                                spacing: CGFloat, allowSecondRow: Bool) -> Int {
+        guard allowSecondRow, buttonCount > 1, availableWidth > 0 else { return 1 }
+        let capacity = Int((availableWidth + spacing) / (minButtonWidth + spacing))
+        return buttonCount > max(capacity, 1) ? 2 : 1
+    }
+
+    /// Splits buttons across rows, top row first, keeping their order.
+    public static func rows<Element>(_ elements: [Element], count: Int) -> [[Element]] {
+        guard count > 1, elements.count > 1 else { return [elements] }
+        let firstRow = Int((Double(elements.count) / 2).rounded(.up))
+        return [Array(elements[..<firstRow]), Array(elements[firstRow...])]
     }
 
     /// A window belongs to the display holding its centre. Windows with no usable position

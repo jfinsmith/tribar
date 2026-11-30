@@ -24,6 +24,14 @@
     <string>14.0</string>
     <key>TribarUpdateRepository</key>
     <string>__REPOSITORY__</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Tribar shows today's events when you click the clock in its taskbar.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Tribar shows today's events when you click the clock in its taskbar.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Tribar shows the tasks due today when you click the clock in its taskbar, and lets you tick them off.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Tribar shows the tasks due today when you click the clock in its taskbar, and lets you tick them off.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

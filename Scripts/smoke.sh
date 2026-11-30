@@ -85,10 +85,64 @@ cmd taskbar-activate Calculator
 sleep 1.5
 dump 08-taskbar-restored
 
+# The key above Tab switches between the windows of the app in front.
+cmd taskbar-activate tribar-alpha
+sleep 1.5
+"$BIN" --keys "opt+ grave sleep:2.2 opt-" &
+KEYS_PID=$!
+sleep 1.3
+dump 08a-switcher-same-app
+wait "$KEYS_PID"
+sleep 1.2
+
 # Closing a window from the switcher with W.
 "$BIN" --keys "opt+ tab sleep:1.5 w sleep:2.0 opt-"
 sleep 1.5
 dump 08b-switcher-closed
+
+# Taskbar appearance: floating style and a taller bar.
+cmd set taskbarStyle=floating
+cmd set taskbarHeight=60
+sleep 2
+dump 08c-taskbar-floating
+shot 08c-taskbar-floating
+cmd set taskbarTint=dark
+cmd set taskbarAlignment=center
+cmd set taskbarShowsLabels=0
+sleep 2
+dump 08d-taskbar-icons
+shot 08d-taskbar-icons
+cmd set taskbarStyle=bar
+cmd set taskbarHeight=46
+cmd set taskbarTint=none
+cmd set taskbarAlignment=leading
+cmd set taskbarShowsLabels=1
+
+# One button per app.
+cmd set taskbarGroupsByApp=1
+sleep 2
+dump 08e-taskbar-grouped
+cmd set taskbarGroupsByApp=0
+
+# More windows than fit in one row: the bar grows to two.
+for name in gamma delta epsilon zeta; do echo "$name" > "/tmp/tribar-$name.txt"; done
+open -a TextEdit /tmp/tribar-gamma.txt /tmp/tribar-delta.txt /tmp/tribar-epsilon.txt /tmp/tribar-zeta.txt
+sleep 5
+dump 08f-taskbar-two-rows
+shot 08f-taskbar-two-rows
+cmd set taskbarSecondRow=0
+sleep 2
+dump 08g-taskbar-one-row
+cmd set taskbarSecondRow=1
+
+# The clock opens a popup with the calendar, today's events and tasks.
+cmd agenda-toggle
+sleep 2.5
+dump 08h-agenda-open
+shot 08h-agenda-open
+cmd agenda-toggle
+sleep 1
+dump 08i-agenda-closed
 
 # Menu bar: two stand-in apps with an icon each, started after Tribar.
 make_fixture() {
@@ -141,6 +195,12 @@ cmd menubar-open
 sleep 1.5
 dump 10-menubar-dropdown
 shot 10-menubar-dropdown
+cmd menubar-close
+# The taskbar's tray button opens the same list from below.
+cmd tray-click
+sleep 1.5
+dump 10b-tray-open
+shot 10b-tray-open
 cmd menubar-close
 cmd menubar-activate Alpha
 sleep 4

@@ -23,6 +23,15 @@ enum GlassSurface {
         return effect
     }
 
+    /// Changes the corner radius of a surface made by `make`.
+    static func setCornerRadius(_ radius: CGFloat, on surface: NSView) {
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.cornerRadius = radius
+        } else if let effect = surface as? NSVisualEffectView {
+            effect.maskImage = radius > 0 ? roundedMask(radius: radius) : nil
+        }
+    }
+
     /// A stretchable rounded rectangle, the documented way to round a visual effect view.
     private static func roundedMask(radius: CGFloat) -> NSImage {
         let edge = radius * 2 + 1

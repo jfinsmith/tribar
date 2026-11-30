@@ -26,7 +26,7 @@ public final class SettingsWindow: NSObject, NSWindowDelegate {
     public func show(tab: SettingsTab? = nil) {
         if let tab { navigation.tab = tab }
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 620),
                                   styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.title = "Tribar Settings"
             window.isReleasedWhenClosed = false
@@ -53,7 +53,7 @@ struct SettingsView: View {
             PermissionsPane().tabItem { Text("Permissions") }.tag(SettingsTab.permissions)
         }
         .padding(16)
-        .frame(width: 560, height: 500)
+        .frame(width: 580, height: 620)
     }
 }
 
@@ -80,6 +80,10 @@ private struct GeneralPane: View {
                 Toggle("Window switcher", isOn: $settings.switcherEnabled)
                 Toggle("Taskbar", isOn: $settings.taskbarEnabled)
                 Toggle("Menu bar count button", isOn: $settings.menuBarEnabled)
+            }
+            Section("Privacy") {
+                Toggle("Show window thumbnails", isOn: $settings.useThumbnails)
+                Note("Thumbnails are captured only at the moment the switcher or a taskbar preview opens. While one is captured, macOS shows its screen-recording indicator in the menu bar; that indicator belongs to macOS and no app can hide it. Switch thumbnails off and Tribar never captures the screen, so the indicator never appears and app icons are shown instead.")
             }
             Section("Startup") {
                 Toggle("Open Tribar at login", isOn: $launchAtLogin)
@@ -134,9 +138,13 @@ private struct SwitcherPane: View {
                     ForEach(SwitcherShortcut.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Include windows on other Spaces", isOn: $settings.switcherAllSpaces)
+                Picker("Thumbnail size", selection: $settings.switcherSize) {
+                    ForEach(SwitcherSize.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
             }
             Section("While the switcher is open") {
-                Note("Tab and Shift-Tab move through windows. The arrow keys and the pointer also select. W closes the window, M minimizes it, Q quits its app, Esc cancels. A quick tap of the shortcut jumps to the previous window without showing the panel.")
+                Note("The key above Tab (`) with the same modifier switches between the windows of the app in front. Tab and Shift-Tab move through windows. The arrow keys and the pointer also select. W closes the window, M minimizes it, Q quits its app, Esc cancels. A quick tap of the shortcut jumps to the previous window without showing the panel.")
             }
         }
         .formStyle(.grouped)
@@ -148,14 +156,42 @@ private struct TaskbarPane: View {
 
     var body: some View {
         Form {
+            Section("Look") {
+                Picker("Style", selection: $settings.taskbarStyle) {
+                    ForEach(TaskbarStyle.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                HStack {
+                    Text("Height")
+                    Slider(value: $settings.taskbarHeight, in: Settings.taskbarHeightRange, step: 2)
+                    Text("\(Int(settings.taskbarHeight))").monospacedDigit().foregroundStyle(.secondary).frame(width: 26)
+                }
+                Picker("Colour", selection: $settings.taskbarTint) {
+                    ForEach(TaskbarTint.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Buttons sit on the", selection: $settings.taskbarAlignment) {
+                    ForEach(TaskbarAlignment.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Show window titles", isOn: $settings.taskbarShowsLabels)
+                Toggle("Add a second row when the buttons no longer fit", isOn: $settings.taskbarSecondRow)
+            }
+            Section("What it shows") {
+                Toggle("Pinned apps", isOn: $settings.taskbarShowsPins)
+                Toggle("One button per app instead of per window", isOn: $settings.taskbarGroupsByApp)
+                Toggle("Windows from all Spaces", isOn: $settings.taskbarAllSpaces)
+                Toggle("Hidden menu bar icons (tray)", isOn: $settings.taskbarShowsTray)
+                Toggle("Clock", isOn: $settings.taskbarShowsClock)
+                Toggle("Date under the clock", isOn: $settings.clockShowsDate).disabled(!settings.taskbarShowsClock)
+                Toggle("24-hour time", isOn: $settings.clock24Hour).disabled(!settings.taskbarShowsClock)
+            }
             Section("Behaviour") {
                 Toggle("Hide the Dock while the taskbar is on", isOn: $settings.taskbarHideDock)
                 Note("The Dock restarts once when this changes, and comes back exactly as it was when you turn this off or quit Tribar.")
                 Toggle("Keep windows from sitting under the taskbar", isOn: $settings.taskbarKeepWindowsClear)
-                Toggle("Show windows from all Spaces", isOn: $settings.taskbarAllSpaces)
             }
             Section("Using it") {
-                Note("Click a button to bring its window forward; click the focused window's button to minimize it. Middle-click closes a window. Right-click for more, including pinning an app.")
+                Note("Click a button to bring its window forward; click the focused window's button to minimize it. With one button per app, each click steps to the app's next window. Middle-click closes a window. Right-click for more, including pinning an app. Click the clock for today's events and tasks.")
             }
         }
         .formStyle(.grouped)
