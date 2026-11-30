@@ -158,6 +158,24 @@ cmd agenda-toggle
 sleep 1
 dump 08i-agenda-closed
 
+# Dragging a button with the mouse reorders the bar.
+dump 08i2-before-drag
+DRAG_ARGS=$(python3 - "$OUT/08i2-before-drag.json" <<'PY'
+import json, sys
+frames = [f for f in json.load(open(sys.argv[1])).get("buttonFrames", []) if f["id"].startswith(("window-", "app-"))]
+if len(frames) >= 3:
+    first, target = frames[0], frames[2]
+    print(first["x"], first["y"], target["x"] + 12, target["y"])
+PY
+)
+if [ -n "$DRAG_ARGS" ]; then
+    # shellcheck disable=SC2086
+    "$BIN" --drag $DRAG_ARGS
+    sleep 1.5
+fi
+dump 08i3-after-drag
+shot 08i3-after-drag
+
 # A short bar keeps its text readable and puts the date beside the time.
 cmd set taskbarSecondRow=0
 cmd set taskbarHeight=28

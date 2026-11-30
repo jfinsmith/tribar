@@ -703,3 +703,63 @@ final class WidgetLogicTests: XCTestCase {
         XCTAssertEqual(NotchLogic.adding(["/c", "/d"], to: ["/a", "/b"], limit: 3), ["/b", "/c", "/d"])
     }
 }
+
+final class TaskbarDragTests: XCTestCase {
+    private let order = ["a", "b", "c", "d"]
+    private let frames: [String: CGRect] = [
+        "a": CGRect(x: 0, y: 5, width: 100, height: 36), "b": CGRect(x: 104, y: 5, width: 100, height: 36),
+        "c": CGRect(x: 208, y: 5, width: 100, height: 36), "d": CGRect(x: 312, y: 5, width: 100, height: 36),
+    ]
+
+    func testDraggingRightMovesOncePastTheNeighboursMiddle() {
+        // Just inside "b" is not enough; past its middle is.
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "a", pointer: CGPoint(x: 120, y: 20)))
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "a", pointer: CGPoint(x: 160, y: 20)), 1)
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "a", pointer: CGPoint(x: 380, y: 20)), 3)
+    }
+
+    func testDraggingLeftMovesOncePastTheNeighboursMiddle() {
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "d", pointer: CGPoint(x: 290, y: 20)))
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "d", pointer: CGPoint(x: 240, y: 20)), 2)
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "d", pointer: CGPoint(x: 20, y: 20)), 0)
+    }
+
+    func testNoMoveOverItselfInGapsOrOffTheBar() {
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "b", pointer: CGPoint(x: 150, y: 20)))
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "b", pointer: CGPoint(x: 102, y: 20)))
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "b", pointer: CGPoint(x: 250, y: 200)))
+        XCTAssertNil(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "zzz", pointer: CGPoint(x: 250, y: 20)))
+        // A little above or below the bar still counts, so the drag need not be perfectly level.
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: frames, dragged: "a", pointer: CGPoint(x: 280, y: 46)), 2)
+    }
+
+    func testDraggingOntoAnotherRowTakesThatPlace() {
+        var twoRows = frames
+        twoRows["c"] = CGRect(x: 0, y: 43, width: 100, height: 36)
+        twoRows["d"] = CGRect(x: 104, y: 43, width: 100, height: 36)
+        XCTAssertEqual(TaskbarLogic.dragTarget(order: order, frames: twoRows, dragged: "a", pointer: CGPoint(x: 110, y: 60)), 3)
+    }
+
+    func testMovedKeepsEveryElement() {
+        XCTAssertEqual(TaskbarLogic.moved(order, from: 0, to: 2), ["b", "c", "a", "d"])
+        XCTAssertEqual(TaskbarLogic.moved(order, from: 3, to: 0), ["d", "a", "b", "c"])
+        XCTAssertEqual(TaskbarLogic.moved(order, from: 1, to: 1), order)
+        XCTAssertEqual(TaskbarLogic.moved(order, from: 9, to: 0), order)
+    }
+
+    func testReorderedSequenceReusesTheSameNumbers() {
+        func item(_ id: UInt32, pid: Int32) -> TaskbarItem {
+            TaskbarItem(id: id, pid: pid, bundleID: nil, appName: "App", title: "W\(id)", isMinimized: false, isFocused: false, badge: nil)
+        }
+        // Window 99 is on another display and keeps its number.
+        let firstSeen: [UInt32: Int] = [1: 10, 2: 20, 3: 30, 99: 25]
+        let buttons = TaskbarLogic.buttons(from: [item(1, pid: 1), item(2, pid: 2), item(3, pid: 3)], groupByApp: false)
+        let rearranged = TaskbarLogic.moved(buttons, from: 2, to: 0)
+        let result = TaskbarLogic.reorderedSequence(buttons: rearranged, firstSeen: firstSeen)
+        XCTAssertEqual(result, [3: 10, 1: 20, 2: 30, 99: 25])
+        // A grouped button moves all of its windows together.
+        let grouped = TaskbarLogic.buttons(from: [item(1, pid: 1), item(2, pid: 2), item(3, pid: 1)], groupByApp: true)
+        let swapped = TaskbarLogic.moved(grouped, from: 1, to: 0)
+        XCTAssertEqual(TaskbarLogic.reorderedSequence(buttons: swapped, firstSeen: firstSeen), [2: 10, 1: 20, 3: 30, 99: 25])
+    }
+}

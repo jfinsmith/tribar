@@ -34,6 +34,15 @@ final class TaskbarModel: ObservableObject {
     var onShowDesktop: (() -> Void)?
     /// Removes one of the bar's optional parts, named by its settings key.
     var onHidePart: ((String) -> Void)?
+    /// A button or pin is being dragged: its id and where the pointer is, in the bar's coordinates.
+    var onDrag: ((String, CGPoint) -> Void)?
+    var onDragEnd: (() -> Void)?
+    /// The id of the button or pin being dragged, for the lifted look.
+    @Published var draggingID: String?
+    /// When the last drag moved, so the click that ends a drag is not taken as a press.
+    var lastDragActivity = Date.distantPast
+
+    var isDragRecent: Bool { draggingID != nil || Date().timeIntervalSince(lastDragActivity) < 0.3 }
     var onOpenSettings: (() -> Void)?
     var onQuitTribar: (() -> Void)?
     var isPinned: ((String) -> Bool)?
@@ -73,12 +82,20 @@ struct TaskbarView: View {
             if appearance.showsPins, !model.pins.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(model.pins) { pin in
-                        PinButton(pin: pin, metrics: metrics) { model.onLaunchPin?(pin) }
-                            .contextMenu {
-                                Button("Unpin \(pin.name)") { model.onTogglePin?(pin.bundleID) }
-                            }
+                        PinButton(pin: pin, metrics: metrics) {
+                            if !model.isDragRecent { model.onLaunchPin?(pin) }
+                        }
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: ButtonFrameKey.self,
+                                                   value: [Self.pinID(pin): proxy.frame(in: .named(Self.space))])
+                        })
+                        .modifier(Draggable(id: Self.pinID(pin), model: model, space: Self.space))
+                        .contextMenu {
+                            Button("Unpin \(pin.name)") { model.onTogglePin?(pin.bundleID) }
+                        }
                     }
                 }
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: model.pins.map(\.bundleID))
                 if !model.buttons.isEmpty {
                     Rectangle().fill(Color.primary.opacity(0.18)).frame(width: 1, height: metrics.totalHeight * 0.5)
                 }
@@ -88,20 +105,22 @@ struct TaskbarView: View {
                     HStack(spacing: 4) {
                         ForEach(row) { button in
                             WindowButton(button: button, metrics: metrics, showsLabel: model.showsLabels) {
-                                model.onActivate?(button)
+                                if !model.isDragRecent { model.onActivate?(button) }
                             }
                             .background(GeometryReader { proxy in
                                 Color.clear.preference(key: ButtonFrameKey.self,
                                                        value: [button.id: proxy.frame(in: .named(Self.space))])
                             })
+                            .modifier(Draggable(id: button.id, model: model, space: Self.space))
                             .onHover { inside in
-                                model.onHover?(inside ? button : nil, model.frames[button.id] ?? .zero)
+                                model.onHover?(inside && model.draggingID == nil ? button : nil, model.frames[button.id] ?? .zero)
                             }
                             .contextMenu { menu(for: button) }
                         }
                     }
                 }
             }
+            .animation(.spring(response: 0.28, dampingFraction: 0.82), value: model.buttons.map(\.id))
             Spacer(minLength: 4)
             WidgetsView(widgets: appearance.widgets, metrics: metrics, onHide: { model.onHidePart?($0.rawValue) }) {
                 model.onClipboardClick?(model.clipboardFrame)
@@ -152,6 +171,8 @@ struct TaskbarView: View {
         }
     }
 
+    static func pinID(_ pin: PinnedApp) -> String { "pin-\(pin.bundleID)" }
+
     /// The right-click menu on an optional part of the bar.
     @ViewBuilder
     private func hideMenu(_ part: String) -> some View {
@@ -200,6 +221,34 @@ struct TaskbarView: View {
         Button("Quit \(button.appName)") { model.onQuit?(button) }
         Divider()
         Button("Tribar Settings…") { model.onOpenSettings?() }
+    }
+}
+
+/// Lets a button or pin be dragged along the bar to reorder it. A plain click still presses it.
+private struct Draggable: ViewModifier {
+    let id: String
+    @ObservedObject var model: TaskbarModel
+    let space: String
+
+    func body(content: Content) -> some View {
+        let lifted = model.draggingID == id
+        content
+            .scaleEffect(lifted ? 1.06 : 1)
+            .opacity(lifted ? 0.82 : 1)
+            .zIndex(lifted ? 1 : 0)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .named(space))
+                    .onChanged { value in
+                        model.lastDragActivity = Date()
+                        if model.draggingID != id { model.draggingID = id }
+                        model.onDrag?(id, value.location)
+                    }
+                    .onEnded { _ in
+                        model.lastDragActivity = Date()
+                        model.draggingID = nil
+                        model.onDragEnd?()
+                    }
+            )
     }
 }
 

@@ -1,5 +1,11 @@
 # Tribar release notes
 
+## 0.3.2
+
+### Taskbar
+
+- Drag a window button along the bar to put it where you want; the others slide out of the way. Pinned apps can be dragged into a new order the same way.
+
 ## 0.3.1
 
 ### Taskbar

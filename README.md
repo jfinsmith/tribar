@@ -67,6 +67,7 @@ appears.
 
 - Click a button to bring its window forward. Click the focused window's button to minimize it.
 - Middle-click closes a window. Right-click for more, including pinning an app.
+- Drag a button or a pinned app along the bar to reorder it.
 - Hover a button for a thumbnail.
 - **Click the clock** for a popup with a month calendar, today's events and the tasks due
   today. The first time, allow Calendar and Reminders in the popup. Tick a task to mark it done.

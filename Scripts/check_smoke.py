@@ -157,6 +157,16 @@ if agenda_open and agenda_closed:
     check("the clock popup opens", agenda_open["agenda"]["visible"], str(agenda_open["agenda"]))
     check("the clock popup closes", not agenda_closed["agenda"]["visible"], str(agenda_closed["agenda"]))
 
+before_drag = load("08i2-before-drag")
+after_drag = load("08i3-after-drag")
+if before_drag and after_drag:
+    was = before_drag["taskbar"][0]["items"]
+    now = after_drag["taskbar"][0]["items"]
+    check("dragging a button moves it along the bar", len(was) >= 3 and now == was[1:3] + [was[0]] + was[3:],
+          f"before {was} after {now}")
+    check("a drag does not press the button", after_drag["registry"]["focused"] == before_drag["registry"]["focused"],
+          f"{before_drag['registry']['focused']} -> {after_drag['registry']['focused']}")
+
 short = load("08j-taskbar-short")
 if short:
     check("the bar can be made short", abs(short["taskbar"][0]["frame"][3] - 28) < 1, str(short["taskbar"][0]["frame"]))
