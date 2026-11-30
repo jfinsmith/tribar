@@ -38,21 +38,36 @@ right-clicking the taskbar, or by opening Tribar again from Applications.
 | Key | What it does |
 | --- | --- |
 | Option-Tab | Open the switcher, or move to the next window |
+| Option-` (the key above Tab) | Switch between the windows of the app in front |
 | Shift | Move backwards |
 | Arrow keys, pointer | Select a window |
 | Release Option, Return | Switch to the selected window |
 | W / M / Q | Close the window / minimize it / quit its app |
 | Esc | Cancel |
 
-Settings can replace Command-Tab instead of using Option-Tab.
+Settings can replace Command-Tab instead of using Option-Tab, and set the thumbnail size.
+
+Thumbnails are captured only at the moment the switcher or a taskbar preview opens. While
+one is captured, macOS shows its screen-recording indicator in the menu bar. That indicator
+belongs to macOS and no app can hide or move it. **Show window thumbnails** in Settings ›
+General turns capturing off altogether; Tribar then shows app icons and the indicator never
+appears.
 
 ### Taskbar
 
 - Click a button to bring its window forward. Click the focused window's button to minimize it.
 - Middle-click closes a window. Right-click for more, including pinning an app.
 - Hover a button for a thumbnail.
-- **Hide the Dock** (Settings › Taskbar) hides the real Dock while the taskbar is on. The
-  Dock comes back exactly as it was when you turn this off or quit Tribar.
+- **Click the clock** for a popup with a month calendar, today's events and the tasks due
+  today. The first time, allow Calendar and Reminders in the popup. Tick a task to mark it done.
+- The **tray** button next to the clock shows how many menu bar icons are hidden and opens
+  the same list as the count button.
+- **Look** (Settings › Taskbar): edge to edge or floating, any height from 32 to 68, a colour
+  wash, buttons on the left or in the centre, titles on or off, and a second row that
+  appears when the buttons no longer fit.
+- **One button per app** groups an app's windows; each click steps to its next window.
+- **Hide the Dock** hides the real Dock while the taskbar is on. The Dock comes back exactly
+  as it was when you turn this off or quit Tribar.
 - macOS cannot reserve screen space for another app, so Tribar resizes or moves windows that
   reach under the bar. Switch this off in Settings › Taskbar if an app misbehaves.
 
@@ -94,6 +109,7 @@ trustworthy as the GitHub repository they come from.
   so the switcher shortcut does nothing until you leave the field.
 - Icons of Apple's own controls (Wi-Fi, Sound and so on) are hidden from System Settings ›
   Menu Bar on macOS 27, not from Tribar.
+- The macOS 27 test machine runs 27.0.1; later 27.x releases have not been tested by automation.
 - Tested by automation on macOS 15 (Apple silicon and Intel), 26 and 27 with one display. Multiple displays, the
   notch and Stage Manager are handled in code but have not been tested on real hardware.
 

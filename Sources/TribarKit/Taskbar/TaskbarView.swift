@@ -105,6 +105,7 @@ struct TaskbarView: View {
         .frame(maxWidth: .infinity)
         .frame(height: metrics.totalHeight)
         .background(tint)
+        .environment(\.colorScheme, scheme)
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ButtonFrameKey.self) { model.frames = $0 }
         .contextMenu {
@@ -113,6 +114,17 @@ struct TaskbarView: View {
             Button("What's New") { UpdateController.shared.showWhatsNew() }
             Divider()
             Button("Quit Tribar") { model.onQuitTribar?() }
+        }
+    }
+
+    @Environment(\.colorScheme) private var systemScheme
+
+    /// Text and icons follow the tint, so a dark bar gets light text whatever the system theme.
+    private var scheme: ColorScheme {
+        switch model.appearance.tint {
+        case .dark: return .dark
+        case .light: return .light
+        case .none, .accent: return systemScheme
         }
     }
 
