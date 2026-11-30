@@ -1,0 +1,157 @@
+name: Build and test
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Version to publish as a release, for example 0.1.0. Leave empty to only build and test."
+        required: false
+        default: ""
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Unit tests
+        run: swift test 2>&1 | tail -60
+      - name: Version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.release_version }}
+        run: |
+          # A tag or a manual release names the version; other builds use the newest changelog entry.
+          VERSION="$(awk '/^## / { print $2; exit }' CHANGELOG.md)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"; fi
+          if [[ -n "$REQUESTED" ]]; then VERSION="${REQUESTED#v}"; fi
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "'$VERSION' is not a version number like 1.2.3" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Tribar $VERSION"
+      - name: Release notes
+        run: |
+          # The release text is this version's changelog section. The app shows the part above
+          # the rule in its update window; the part below is for the download page.
+          VERSION="${{ steps.version.outputs.version }}"
+          awk -v version="$VERSION" '/^## / { keep = ($2 == version); next } keep' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          printf '\n---\n\n' >> notes.md
+          cat docs/install-note.md >> notes.md
+          cat notes.md
+      - name: Package
+        run: |
+          TRIBAR_BUILD_NUMBER="$GITHUB_RUN_NUMBER" TRIBAR_REPOSITORY="$GITHUB_REPOSITORY" \
+            Scripts/package.sh "${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tribar-dmg
+          path: dist/*.dmg
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, xcode-27]
+        # A manual run repeats the test three times per system to catch intermittent failures.
+        pass: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[1, 2, 3]' || '[1]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tribar-dmg
+          path: dist
+      - name: Install from the DMG
+        run: |
+          sw_vers
+          hdiutil attach dist/Tribar-*.dmg -nobrowse -readonly -mountpoint /tmp/tribar-dmg
+          ls -la /tmp/tribar-dmg
+          test -L /tmp/tribar-dmg/Applications
+          sudo rm -rf /Applications/Tribar.app
+          # Installed the way a drag to Applications leaves it: owned by the user.
+          cp -R /tmp/tribar-dmg/Tribar.app /Applications/ || {
+            sudo cp -R /tmp/tribar-dmg/Tribar.app /Applications/
+            sudo chown -R "$(id -un)":staff /Applications/Tribar.app
+          }
+          ls -ld /Applications /Applications/Tribar.app
+          hdiutil detach /tmp/tribar-dmg
+          codesign --verify --strict --verbose=2 /Applications/Tribar.app
+          codesign -d -r- /Applications/Tribar.app 2>&1 | tail -2
+          lipo -archs /Applications/Tribar.app/Contents/MacOS/Tribar
+          /Applications/Tribar.app/Contents/MacOS/Tribar --version
+      - name: End-to-end test
+        run: Scripts/smoke.sh /Applications/Tribar.app "$PWD/smoke-out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.os }}-${{ matrix.pass }}
+          path: smoke-out
+      - name: Results in the log
+        if: always()
+        run: |
+          # A compact copy of the results (JPEG screenshots and state files) for reading from the run log.
+          mkdir -p smoke-log
+          cp smoke-out/*.json smoke-out/*.txt smoke-out/*.log smoke-log/ 2>/dev/null || true
+          for f in smoke-log/stall-*.txt; do
+            [ -f "$f" ] && head -c 80000 "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true
+          done
+          for f in smoke-out/*.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 45 "$f" --out "smoke-log/$(basename "${f%.png}").jpg" >/dev/null 2>&1 || true
+          done
+          echo "=====BEGIN-RESULTS====="
+          tar czf - smoke-log | base64 -b 76
+          echo "=====END-RESULTS====="
+
+  release:
+    # Publishes when a v* tag is pushed, or when a manual run names a version.
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_version != ''
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tribar-dmg
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "v$VERSION" dist/*.dmg \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Tribar $VERSION" \
+            --latest \
+            --notes-file notes.md

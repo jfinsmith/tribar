@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Checks the state files written by Scripts/smoke.sh. Exits non-zero on any failure."""
+import json
+import os
+import sys
+
+out = sys.argv[1]
+failures = []
+passes = []
+
+
+def load(name):
+    path = os.path.join(out, name + ".json")
+    if not os.path.exists(path):
+        failures.append(f"{name}: no state file")
+        return None
+    with open(path) as handle:
+        return json.load(handle)
+
+
+def read(name):
+    path = os.path.join(out, name)
+    return open(path).read().strip() if os.path.exists(path) else ""
+
+
+def dock_setting(name):
+    """The Dock's autohide value, with 'never set' normalised so two reads compare equal."""
+    text = read(name)
+    return "unset" if "does not exist" in text else text
+
+
+def check(label, condition, detail=""):
+    (passes if condition else failures).append(label + (f" ({detail})" if detail and not condition else ""))
+
+
+s = load("01-launch")
+major = 0
+if s:
+    major = int(s["os"].split(".")[0])
+    check("accessibility granted", s["permissions"]["accessibility"])
+    apps = [w["app"] for w in s["registry"]["windows"]]
+    check("registry sees two TextEdit windows", apps.count("TextEdit") >= 2, str(apps))
+    check("registry sees Calculator", "Calculator" in apps, str(apps))
+    titles = [w["title"] for w in s["registry"]["windows"]]
+    check("registry reads window titles", any("tribar-alpha" in t for t in titles), str(titles))
+    check("switcher is listening", s.get("switcher", {}).get("listening") is True)
+    bars = s.get("taskbar", [])
+    check("one taskbar per screen", len(bars) == len(s["screens"]), f"{len(bars)} bars")
+    if bars:
+        check("taskbar is visible", bars[0]["visible"])
+        check("taskbar lists the open windows", len(bars[0]["items"]) >= 3, str(bars[0]["items"]))
+        check("taskbar spans the screen width", abs(bars[0]["frame"][2] - s["screens"][0][2]) < 1, str(bars[0]["frame"]))
+    check("menu bar module started", "menubar" in s)
+
+opened = load("02-switcher-open")
+second = load("03-switcher-second")
+committed = load("04-switcher-committed")
+if opened and second and committed and s:
+    sw = opened["switcher"]
+    check("switcher opens on Option-Tab", sw["active"] and sw["visible"], str(sw))
+    check("switcher offers every window", sw["count"] >= 3, str(sw["count"]))
+    check("switcher starts on the previous window", sw["selected"] != "" and sw["selected"] != s["registry"]["focused"],
+          f"selected={sw['selected']} focused={s['registry']['focused']}")
+    check("Tab moves the selection", second["switcher"]["selected"] != sw["selected"],
+          f"{sw['selected']} -> {second['switcher']['selected']}")
+    check("releasing Option closes the switcher", not committed["switcher"]["active"] and not committed["switcher"]["visible"])
+    check("releasing Option focuses the selected window",
+          committed["registry"]["focused"] == second["switcher"]["selected"],
+          f"focused={committed['registry']['focused']} wanted={second['switcher']['selected']}")
+    if opened.get("permissions", {}).get("screenRecording"):
+        check("thumbnails were captured", opened.get("thumbnails", 0) >= 1, str(opened.get("thumbnails")))
+
+quick = load("05-quick-tap")
+if quick and committed:
+    check("a quick tap switches windows", quick["registry"]["focused"] != committed["registry"]["focused"]
+          and quick["registry"]["focused"] != "",
+          f"before={committed['registry']['focused']} after={quick['registry']['focused']}")
+    check("a quick tap leaves no panel", not quick["switcher"]["visible"])
+
+other = load("05b-taskbar-other")
+if other:
+    check("taskbar click focuses another window", "tribar-alpha" in other["registry"]["focused"], other["registry"]["focused"])
+focus = load("06-taskbar-focus")
+minimized = load("07-taskbar-minimized")
+restored = load("08-taskbar-restored")
+if focus and minimized and restored:
+    check("taskbar click focuses the window", focus["registry"]["focused"].startswith("Calculator"), focus["registry"]["focused"])
+    check("taskbar marks the focused button", focus["taskbar"][0]["focused"].startswith("Calculator"), focus["taskbar"][0]["focused"])
+    calc = [w for w in minimized["registry"]["windows"] if w["app"] == "Calculator"]
+    check("clicking the focused button minimizes", bool(calc) and calc[0]["minimized"], str(calc))
+    calc = [w for w in restored["registry"]["windows"] if w["app"] == "Calculator"]
+    check("clicking again restores", bool(calc) and not calc[0]["minimized"], str(calc))
+
+if restored and s:
+    # Every window should end above the taskbar, including ones that cannot be resized.
+    bar = restored["taskbar"][0]["frame"]
+    screen_height = restored["screens"][0][3]
+    bar_top = screen_height - (bar[1] + bar[3])
+    under = [w for w in restored["registry"]["windows"]
+             if not w["minimized"] and w["frame"][1] + w["frame"][3] > bar_top + 1]
+    check("windows are kept clear of the taskbar", not under, f"bar top {bar_top}, under it: {under}")
+
+closed = load("08b-switcher-closed")
+if closed and restored:
+    before = len(restored["registry"]["windows"])
+    after = len(closed["registry"]["windows"])
+    check("W closes the selected window from the switcher", after == before - 1, f"{before} -> {after}")
+    check("the switcher closes afterwards", not closed["switcher"]["active"])
+
+initial = load("09a-menubar-initial")
+hidden = load("09-menubar-hidden")
+dropdown = load("10-menubar-dropdown")
+activated = load("11-menubar-activated")
+rehidden = load("12-menubar-rehidden")
+mode = (initial or {}).get("menubar", {}).get("mode", "")
+if mode == "divider" and hidden:
+    mb = hidden["menubar"]
+    labels = " ".join(mb["hidden"])
+    check("count button counts the hidden icons", mb["count"] >= 2, str(mb))
+    check("hidden list names both icons", "Alpha" in labels and "Bravo" in labels, str(mb["hidden"]))
+    check("icons are hidden at launch", mb["collapsed"], str(mb))
+    if dropdown:
+        check("dropdown opens", dropdown["menubar"]["dropdownOpen"])
+    if activated:
+        check("choosing a hidden icon opens its own menu", "Alpha" in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+        check("only the chosen icon was opened", "Bravo" not in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+    if rehidden:
+        check("icons hide again", rehidden["menubar"]["collapsed"] and rehidden["menubar"]["count"] >= 2, str(rehidden["menubar"]))
+elif mode == "systemSwitches" and initial and hidden:
+    first = initial["menubar"]
+    check("menu bar switches are readable", not first["needsAccess"], str(first))
+    check("both icons can be hidden", sum("Fixture" in label for label in first["hideable"]) >= 2, str(first))
+    check("nothing is hidden at first", first["count"] == 0, str(first["hidden"]))
+    mb = hidden["menubar"]
+    check("hiding an app raises the count", mb["count"] == 1 and "Alpha" in " ".join(mb["hidden"]), str(mb))
+    check("the hidden app left the list of visible ones", not any("Alpha" in label for label in mb["hideable"]), str(mb["hideable"]))
+    check("macOS switch is off for the hidden app", "app.tribar.fixture.alpha=False" in read("allowlist-hidden.txt"), read("allowlist-hidden.txt"))
+    if dropdown:
+        check("dropdown opens", dropdown["menubar"]["dropdownOpen"])
+    if activated:
+        check("choosing a hidden icon opens its own menu", "Alpha" in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+        check("only the chosen icon was opened", "Bravo" not in read("fixtures-opened.txt"), read("fixtures-opened.txt"))
+    if rehidden:
+        check("the icon hides again afterwards", rehidden["menubar"]["count"] == 1, str(rehidden["menubar"]))
+    shown = load("12b-menubar-shown")
+    if shown:
+        check("showing an app lowers the count", shown["menubar"]["count"] == 0, str(shown["menubar"]))
+    check("an app is hidden before quitting", "app.tribar.fixture.bravo=False" in read("allowlist-before-quit.txt"), read("allowlist-before-quit.txt"))
+    check("quitting brings hidden icons back", "app.tribar.fixture.bravo=True" in read("allowlist-after-quit.txt")
+          and "app.tribar.fixture.alpha=True" in read("allowlist-after-quit.txt"), read("allowlist-after-quit.txt"))
+else:
+    failures.append(f"menu bar: no usable state (mode={mode!r})")
+
+settings = load("13-settings")
+if settings:
+    check("settings window opens", settings["settingsVisible"])
+
+offered = load("13a-update-offered")
+refused = load("13b-update-refused")
+installed = load("13c-update-installed")
+if offered:
+    update = offered["update"]
+    check("the update check finds the newer version", update["available"] == "99.0.0", str(update))
+    check("the update window opens", update["windowVisible"], str(update))
+    check("release notes stop at the rule", "two" in update["notes"] and "Install notes" not in update["notes"], update["notes"])
+if refused:
+    update = refused["update"]
+    check("a download that does not match is refused", "does not match" in update["phase"], update["phase"])
+    check("the app is untouched after a refused update", read("version-after-refusal.txt") == read("version-original.txt")
+          or read("version-after-refusal.txt") == offered["version"], read("version-after-refusal.txt"))
+    check("the app keeps running after a refused update", refused.get("pid") == (offered or {}).get("pid"), str(refused.get("pid")))
+if installed:
+    check("the update replaces the app on disk", read("version-after-update.txt") == "99.0.0", read("version-after-update.txt"))
+    check("the app restarts as the new version", installed["version"] == "99.0.0", installed["version"])
+    check("the restarted app is a new process", installed.get("pid") != (offered or {}).get("pid"), read("update-pids.txt"))
+    check("What's New opens after updating", installed["update"]["whatsNewVisible"], str(installed["update"]))
+    check("no update leftovers remain", read("update-leftovers.txt") == "", read("update-leftovers.txt"))
+    if mode == "divider" and rehidden:
+        check("the hidden-icon layout survives a restart",
+              installed["menubar"]["count"] == rehidden["menubar"]["count"] and installed["menubar"]["count"] >= 2,
+              f"before {rehidden['menubar']['hidden']}, after {installed['menubar']['hidden']}; saved: {read('status-item-defaults.txt')}")
+    check("modules run again after updating", installed.get("switcher", {}).get("listening") is True
+          and len(installed.get("taskbar", [])) >= 1, str(installed.get("switcher")))
+
+dock = load("14-dock-hidden")
+if dock:
+    check("Dock is hidden on request", dock["dockHiddenByTribar"])
+    check("Dock autohide is on while hidden", dock_setting("dock-autohide-during.txt") == "1", dock_setting("dock-autohide-during.txt"))
+    check("taskbar sits on the screen edge with the Dock hidden", abs(dock["taskbar"][0]["frame"][1]) < 1, str(dock["taskbar"][0]["frame"]))
+    check("quitting restores the Dock setting", dock_setting("dock-autohide-after.txt") == dock_setting("dock-autohide-before.txt"),
+          f"before={dock_setting('dock-autohide-before.txt')!r} after={dock_setting('dock-autohide-after.txt')!r}")
+
+if dock:
+    print("note: Dock badges read:", dock.get("badges"))
+print(f"\nmacOS {major}: {len(passes)} passed, {len(failures)} failed")
+for label in passes:
+    print("  PASS", label)
+for label in failures:
+    print("  FAIL", label)
+sys.exit(1 if failures else 0)
