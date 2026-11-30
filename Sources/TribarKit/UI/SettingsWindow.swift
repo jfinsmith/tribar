@@ -81,6 +81,10 @@ private struct GeneralPane: View {
                 Toggle("Taskbar", isOn: $settings.taskbarEnabled)
                 Toggle("Menu bar count button", isOn: $settings.menuBarEnabled)
             }
+            Section("Notch") {
+                Toggle("Notch panel", isOn: $settings.notchEnabled)
+                Note("On a MacBook with a notch: rest the pointer on the notch, or drag files up to it, for media controls, the date and next event, the battery, and a shelf to park files on. Does nothing on a display without a notch.")
+            }
             Section("Privacy") {
                 Toggle("Show window thumbnails", isOn: $settings.useThumbnails)
                 Note("Thumbnails are captured only at the moment the switcher or a taskbar preview opens. While one is captured, macOS shows its screen-recording indicator in the menu bar; that indicator belongs to macOS and no app can hide it. Switch thumbnails off and Tribar never captures the screen, so the indicator never appears and app icons are shown instead.")
@@ -144,7 +148,7 @@ private struct SwitcherPane: View {
                 .pickerStyle(.segmented)
             }
             Section("While the switcher is open") {
-                Note("The key above Tab (`) with the same modifier switches between the windows of the app in front. Tab and Shift-Tab move through windows. The arrow keys and the pointer also select. W closes the window, M minimizes it, Q quits its app, Esc cancels. A quick tap of the shortcut jumps to the previous window without showing the panel.")
+                Note("With the switcher open, press S or / and type to search; Return switches, Esc cancels. The key above Tab (`) with the same modifier switches between the windows of the app in front. Tab and Shift-Tab move through windows. The arrow keys and the pointer also select. W closes the window, M minimizes it, Q quits its app, Esc cancels. A quick tap of the shortcut jumps to the previous window without showing the panel.")
             }
         }
         .formStyle(.grouped)
@@ -166,6 +170,12 @@ private struct TaskbarPane: View {
                     Slider(value: $settings.taskbarHeight, in: Settings.taskbarHeightRange, step: 2)
                     Text("\(Int(settings.taskbarHeight))").monospacedDigit().foregroundStyle(.secondary).frame(width: 26)
                 }
+                HStack {
+                    Text("Text size")
+                    Slider(value: $settings.taskbarTextSize, in: Settings.taskbarTextSizeRange, step: 1)
+                    Text("\(Int(settings.taskbarTextSize))").monospacedDigit().foregroundStyle(.secondary).frame(width: 26)
+                }
+                Note("Text keeps its size whatever the height. A short bar tightens its spacing and puts the date beside the time.")
                 Picker("Colour", selection: $settings.taskbarTint) {
                     ForEach(TaskbarTint.allCases) { Text($0.label).tag($0) }
                 }
@@ -175,6 +185,49 @@ private struct TaskbarPane: View {
                 .pickerStyle(.segmented)
                 Toggle("Show window titles", isOn: $settings.taskbarShowsLabels)
                 Toggle("Add a second row when the buttons no longer fit", isOn: $settings.taskbarSecondRow)
+            }
+            Section("Start menu") {
+                Toggle("Start button", isOn: $settings.startEnabled)
+                Picker("Icon", selection: $settings.startIcon) {
+                    ForEach(StartIcon.allCases) { Text($0.label).tag($0) }
+                }
+                .disabled(!settings.startEnabled)
+                Picker("Shortcut", selection: $settings.startShortcut) {
+                    ForEach(StartShortcut.allCases) { Text($0.label).tag($0) }
+                }
+                .disabled(!settings.startEnabled)
+                Note("Opens a list of your apps, most used at the bottom next to the button. Start typing to search; Return opens the highlighted app.")
+            }
+            Section("Next to the clock") {
+                Toggle("Show Desktop button", isOn: $settings.taskbarShowsShowDesktop)
+                ForEach(TaskbarWidget.allCases) { widget in
+                    Toggle(widget.label, isOn: Binding(get: { settings.isWidgetOn(widget) },
+                                                       set: { settings.setWidget(widget, on: $0) }))
+                    Note(widget.note)
+                }
+                Note("Control-Option-V opens the clipboard history from anywhere. Choosing an entry pastes it into the app in front.")
+            }
+            Section("World clocks") {
+                ForEach(settings.worldClocks, id: \.self) { identifier in
+                    HStack {
+                        Text(identifier.replacingOccurrences(of: "_", with: " "))
+                        Spacer()
+                        Button("Remove") { settings.worldClocks.removeAll { $0 == identifier } }
+                    }
+                }
+                Menu("Add a clock…") {
+                    ForEach(AgendaLogic.timeZoneRegions(TimeZone.knownTimeZoneIdentifiers), id: \.region) { group in
+                        Menu(group.region) {
+                            ForEach(group.zones, id: \.self) { identifier in
+                                Button((identifier.split(separator: "/").dropFirst().joined(separator: " / "))
+                                    .replacingOccurrences(of: "_", with: " ")) {
+                                    if !settings.worldClocks.contains(identifier) { settings.worldClocks.append(identifier) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Note("World clocks appear in the popup that opens when you click the clock.")
             }
             Section("What it shows") {
                 Toggle("Pinned apps", isOn: $settings.taskbarShowsPins)

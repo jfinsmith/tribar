@@ -8,7 +8,11 @@ public final class SwitcherController {
     private let thumbnails: Thumbnailer
     private let settings: Settings
     private let model = SwitcherModel()
-    private let tap = KeyTap()
+    private static let keysID = "switcher"
+    /// Every window offered in this session, before any search narrows it.
+    private var sessionWindows: [WindowInfo] = []
+    private var searching = false
+    private var clickMonitor: Any?
     private var panel: OverlayPanel?
     private var showWork: DispatchWorkItem?
     private var mouseAtShow: NSPoint = .zero
@@ -37,33 +41,32 @@ public final class SwitcherController {
             self.model.selection = index
             self.commit()
         }
-        tap.handler = { [weak self] type, keyCode, flags, _ in
-            self?.handleKey(type: type, keyCode: keyCode, flags: flags) ?? false
-        }
     }
 
     // MARK: Lifecycle
 
     @discardableResult
     public func start() -> Bool {
-        let started = tap.start()
+        let started = GlobalKeys.shared.register(Self.keysID, priority: 10) { [weak self] event in
+            self?.handleKey(event) ?? false
+        }
         applyShortcut()
         return started
     }
 
     public func stop() {
         cancel()
-        tap.stop()
+        GlobalKeys.shared.unregister(Self.keysID)
         restoreSystemSwitcher()
     }
 
-    public var isListening: Bool { tap.isRunning }
+    public var isListening: Bool { GlobalKeys.shared.isRegistered(Self.keysID) && GlobalKeys.shared.isRunning }
 
     private static let replacedKey = "systemSwitcherReplaced"
 
     /// Call after the shortcut setting changes.
     public func applyShortcut() {
-        if settings.switcherShortcut == .commandTab, tap.isRunning {
+        if settings.switcherShortcut == .commandTab, isListening {
             PrivateAPI.setSymbolicHotKey(1, enabled: false)
             PrivateAPI.setSymbolicHotKey(2, enabled: false)
             replacedSystemSwitcher = true
@@ -89,11 +92,14 @@ public final class SwitcherController {
         settings.switcherShortcut == .commandTab ? .maskCommand : .maskAlternate
     }
 
-    private func handleKey(type: CGEventType, keyCode: Int64, flags: CGEventFlags) -> Bool {
+    private func handleKey(_ event: KeyEvent) -> Bool {
+        let keyCode = event.keyCode
+        let flags = event.flags
         let held = flags.contains(modifier)
-        switch type {
+        switch event.type {
         case .flagsChanged:
-            if isActive, !held { commit() }
+            // While searching, the switcher stays open with nothing held down.
+            if isActive, !held, !searching { commit() }
             return false
         case .keyDown:
             if keyCode == KeyCode.tab || keyCode == KeyCode.grave, held, flags.intersection(otherModifiers).isEmpty {
@@ -108,12 +114,23 @@ public final class SwitcherController {
             case KeyCode.right: move(dx: 1, dy: 0)
             case KeyCode.up: move(dx: 0, dy: -1)
             case KeyCode.down: move(dx: 0, dy: 1)
-            case KeyCode.escape: cancel()
-            case KeyCode.returnKey, KeyCode.space: commit()
-            case KeyCode.w: closeSelected()
-            case KeyCode.m: minimizeSelected()
-            case KeyCode.q: quitSelected()
-            default: break
+            case KeyCode.tab: step(flags.contains(.maskShift) ? -1 : 1)
+            case KeyCode.returnKey: commit()
+            case KeyCode.escape:
+                if searching, !(model.query ?? "").isEmpty { setQuery("") } else { cancel() }
+            default:
+                if searching {
+                    typeInSearch(event)
+                } else {
+                    switch keyCode {
+                    case KeyCode.space: commit()
+                    case KeyCode.w: closeSelected()
+                    case KeyCode.m: minimizeSelected()
+                    case KeyCode.q: quitSelected()
+                    case KeyCode.s, KeyCode.slash: beginSearch()
+                    default: break
+                    }
+                }
             }
             return true
         case .keyUp:
@@ -121,6 +138,52 @@ public final class SwitcherController {
         default:
             return false
         }
+    }
+
+    // MARK: Search
+
+    /// Turns the open switcher into a search: type to narrow the windows, Return to switch.
+    public func beginSearch() {
+        guard isActive, !searching else { return }
+        searching = true
+        modifierTimer?.invalidate()
+        modifierTimer = nil
+        model.query = ""
+        showWork?.cancel()
+        present(on: panel?.screen ?? targetScreen())
+        // With no key held, a click anywhere else is the way out.
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.cancel()
+        }
+    }
+
+    private func typeInSearch(_ event: KeyEvent) {
+        var query = model.query ?? ""
+        if event.keyCode == KeyCode.delete {
+            guard !query.isEmpty else { return }
+            query.removeLast()
+        } else {
+            let typed = event.characters.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "." || $0 == "-" || $0 == "_" }
+            guard !typed.isEmpty, query.count < 40 else { return }
+            query += typed
+        }
+        setQuery(query)
+    }
+
+    public func setQuery(_ query: String) {
+        guard isActive, searching else { return }
+        model.query = query
+        let matches = SwitcherLogic.search(sessionWindows, query: query)
+        model.windows = matches
+        model.selection = 0
+        relayout()
+    }
+
+    private func relayout() {
+        guard let screen = panel?.screen ?? NSScreen.main else { return }
+        model.layout = SwitcherLayout.compute(count: max(model.windows.count, 1), screen: screen.visibleFrame.size,
+                                              maxThumbnailWidth: settings.switcherSize.maxThumbnailWidth)
+        if isPanelVisible { position(on: screen) }
     }
 
     private var otherModifiers: CGEventFlags {
@@ -138,6 +201,7 @@ public final class SwitcherController {
                                                onlyPID: currentAppOnly ? frontPID : nil)
         guard !windows.isEmpty else { return }
         isActive = true
+        sessionWindows = windows
         let screen = targetScreen()
         model.windows = windows
         model.selection = SwitcherLogic.initialSelection(count: windows.count, reverse: reverse)
@@ -200,7 +264,11 @@ public final class SwitcherController {
         modifierTimer = nil
         showWork?.cancel()
         showWork = nil
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         isActive = false
+        searching = false
+        model.query = nil
         model.shown = false
         panel?.orderOut(nil)
     }
@@ -231,6 +299,10 @@ public final class SwitcherController {
     }
 
     private func replaceWindows(_ windows: [WindowInfo]) {
+        // Windows that just left the visible list also leave the session's full list.
+        let kept = Set(windows.map(\.id))
+        let removed = Set(model.windows.map(\.id)).subtracting(kept)
+        sessionWindows.removeAll { removed.contains($0.id) }
         guard !windows.isEmpty else {
             cancel()
             return
@@ -270,7 +342,9 @@ public final class SwitcherController {
 
     private func position(on screen: NSScreen) {
         guard let panel else { return }
-        let size = model.layout.panel
+        var size = model.layout.panel
+        size.height += model.searchHeight
+        size.width = max(size.width, model.query == nil ? 0 : 360)
         let area = screen.visibleFrame
         let origin = NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)

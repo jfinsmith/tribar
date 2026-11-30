@@ -43,9 +43,9 @@ public final class TaskbarController {
     private var pinNamesFor: [String] = []
     private var previewPanel: OverlayPanel?
     private var previewWork: DispatchWorkItem?
-    private var agendaPanel: OverlayPanel?
-    private var agendaHost: NSView?
-    private var agendaMonitor: Any?
+    private let agendaPopup = PopupPanel()
+    private let startPopup = PopupPanel()
+    private let clipboardPopup = PopupPanel()
     private var appliedHideDock: Bool?
     private var trayCount: Int?
     private var started = false
@@ -87,6 +87,48 @@ public final class TaskbarController {
         badges.onChange = { [weak self] in self?.update() }
         badges.start()
         applyDockSetting()
+        applyExtras()
+    }
+
+    private static let startKeys = "start-menu"
+    private static let clipboardKeys = "clipboard-history"
+
+    /// Starts and stops the Start menu, widgets and their shortcuts to match the settings.
+    private func applyExtras() {
+        guard started else { return }
+        if settings.startEnabled {
+            AppCatalog.shared.start()
+            switch settings.startShortcut {
+            case .controlEscape:
+                GlobalKeys.shared.register(Self.startKeys, hotkey: Hotkey(keyCode: KeyCode.escape, modifiers: .maskControl)) { [weak self] in
+                    self?.toggleStartMenu()
+                }
+            case .controlOptionSpace:
+                GlobalKeys.shared.register(Self.startKeys, hotkey: Hotkey(keyCode: KeyCode.space, modifiers: [.maskControl, .maskAlternate])) { [weak self] in
+                    self?.toggleStartMenu()
+                }
+            case .none:
+                GlobalKeys.shared.unregister(Self.startKeys)
+            }
+        } else {
+            AppCatalog.shared.stop()
+            GlobalKeys.shared.unregister(Self.startKeys)
+            startPopup.close()
+        }
+
+        if settings.isWidgetOn(.battery) { BatteryMonitor.shared.start() }
+        if settings.isWidgetOn(.cpu) { CPUMonitor.shared.start() } else { CPUMonitor.shared.stop() }
+        if !settings.isWidgetOn(.keepAwake) { KeepAwake.shared.set(false) }
+        if settings.isWidgetOn(.clipboard) {
+            ClipboardHistory.shared.start()
+            GlobalKeys.shared.register(Self.clipboardKeys, hotkey: Hotkey(keyCode: KeyCode.v, modifiers: [.maskControl, .maskAlternate])) { [weak self] in
+                self?.toggleClipboard()
+            }
+        } else {
+            ClipboardHistory.shared.stop()
+            GlobalKeys.shared.unregister(Self.clipboardKeys)
+            clipboardPopup.close()
+        }
     }
 
     public func stop() {
@@ -100,7 +142,12 @@ public final class TaskbarController {
         notificationTokens.removeAll()
         badges.stop()
         hidePreview()
-        closeAgenda()
+        closePopups()
+        GlobalKeys.shared.unregister(Self.startKeys)
+        GlobalKeys.shared.unregister(Self.clipboardKeys)
+        ClipboardHistory.shared.stop()
+        CPUMonitor.shared.stop()
+        KeepAwake.shared.set(false)
         bars.forEach { $0.panel.orderOut(nil) }
         bars.removeAll()
         appliedHideDock = nil
@@ -140,6 +187,11 @@ public final class TaskbarController {
         appearance.showsClock = settings.taskbarShowsClock
         appearance.clockShowsDate = settings.clockShowsDate
         appearance.clock24Hour = settings.clock24Hour
+        appearance.fontSize = CGFloat(settings.taskbarTextSize)
+        appearance.showsStart = settings.startEnabled
+        appearance.startIcon = settings.startIcon
+        appearance.showsShowDesktop = settings.taskbarShowsShowDesktop
+        appearance.widgets = Set(settings.taskbarWidgets.compactMap(TaskbarWidget.init(rawValue:)))
         return appearance
     }
 
@@ -148,6 +200,7 @@ public final class TaskbarController {
     /// Creates one bar per display. Called again whenever displays or settings change, or the Mac wakes.
     private func rebuild() {
         guard started else { return }
+        applyExtras()
         let screens = NSScreen.screens
         while bars.count > screens.count {
             bars.removeLast().panel.orderOut(nil)
@@ -194,6 +247,15 @@ public final class TaskbarController {
             guard let panel else { return }
             self?.toggleAgenda(anchor: Self.screenRect(of: frame, in: panel))
         }
+        model.onStartClick = { [weak self, weak panel] frame in
+            guard let panel else { return }
+            self?.toggleStartMenu(anchor: Self.screenRect(of: frame, in: panel))
+        }
+        model.onClipboardClick = { [weak self, weak panel] frame in
+            guard let panel else { return }
+            self?.toggleClipboard(anchor: Self.screenRect(of: frame, in: panel))
+        }
+        model.onShowDesktop = { [weak self] in self?.toggleShowDesktop() }
         model.onTrayClick = { [weak self, weak panel] frame in
             guard let panel else { return }
             self?.openTray?(Self.screenRect(of: frame, in: panel))
@@ -233,16 +295,34 @@ public final class TaskbarController {
             let buttons = TaskbarLogic.buttons(from: items, groupByApp: settings.taskbarGroupsByApp)
 
             // Decide between one row and two from the room the fixed parts leave.
-            let single = TaskbarMetrics(height: appearance.height, rows: 1, showsLabels: appearance.showsLabels)
+            let single = TaskbarMetrics(height: appearance.height, rows: 1, showsLabels: appearance.showsLabels,
+                                        fontSize: appearance.fontSize)
             let width = bar.area.width - appearance.inset * 2
+            let font = single.fontSize
             var fixed: CGFloat = 20 + 12
+            if appearance.showsStart { fixed += 46 }
             if appearance.showsPins, !pins.isEmpty { fixed += CGFloat(pins.count) * (single.pinIconSize + 14) + 14 }
-            if appearance.showsClock { fixed += single.fontSize * 8 + 14 }
-            if appearance.showsTray, trayCount != nil { fixed += single.fontSize * 3 + 26 }
+            if appearance.showsClock {
+                fixed += appearance.clockShowsDate && single.clockOnOneLine ? font * 13 + 20 : font * 7 + 20
+            }
+            if appearance.showsShowDesktop { fixed += font + 28 }
+            if appearance.showsTray, trayCount != nil { fixed += font * 3 + 26 }
+            for widget in appearance.widgets {
+                switch widget {
+                case .media: fixed += (font + 12) * 3
+                case .cpu: fixed += font * 4 + 14
+                case .battery: fixed += BatteryMonitor.shared.state == nil ? 0 : font * 4.5 + 14
+                case .keepAwake, .clipboard: fixed += font + 16
+                }
+            }
             let rowCount = TaskbarLogic.rowCount(buttonCount: buttons.count, availableWidth: width - fixed,
                                                  minButtonWidth: single.minButtonWidth, spacing: 4,
                                                  allowSecondRow: settings.taskbarSecondRow)
-            let metrics = TaskbarMetrics(height: appearance.height, rows: rowCount, showsLabels: appearance.showsLabels)
+            let showsLabels = appearance.showsLabels && TaskbarLogic.titlesFit(
+                buttonCount: buttons.count, rows: rowCount, availableWidth: width - fixed, spacing: 4, fontSize: font)
+            let metrics = TaskbarMetrics(height: appearance.height, rows: rowCount, showsLabels: showsLabels,
+                                         fontSize: appearance.fontSize)
+            if bar.model.showsLabels != showsLabels { bar.model.showsLabels = showsLabels }
             let rows = TaskbarLogic.rows(buttons, count: rowCount)
 
             if bar.model.appearance != appearance {
@@ -357,7 +437,7 @@ public final class TaskbarController {
 
     private func hover(_ button: TaskbarButton?, buttonFrame: CGRect, in panel: NSPanel) {
         previewWork?.cancel()
-        guard let button, agendaPanel?.isVisible != true else {
+        guard let button, !agendaPopup.isOpen, !startPopup.isOpen, !clipboardPopup.isOpen else {
             let work = DispatchWorkItem { [weak self] in self?.hidePreview() }
             previewWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
@@ -397,56 +477,104 @@ public final class TaskbarController {
         previewPanel?.orderOut(nil)
     }
 
-    // MARK: Clock popup
+    // MARK: Popups
 
-    public var isAgendaOpen: Bool { agendaPanel?.isVisible ?? false }
+    private var mainBar: Bar? { bars.first(where: \.isMain) ?? bars.first }
+
+    private func bar(for anchor: NSRect?) -> Bar? {
+        guard let anchor else { return mainBar }
+        return bars.first { $0.panel.frame.insetBy(dx: -2, dy: -2).intersects(anchor) } ?? mainBar
+    }
+
+    private func closePopups() {
+        agendaPopup.close()
+        startPopup.close()
+        clipboardPopup.close()
+    }
+
+    /// Places a popup just above the bar, lined up with an edge of the thing that opened it.
+    private static func origin(size: NSSize, barFrame: NSRect, anchor: NSRect?, alignRight: Bool) -> NSPoint {
+        var x: CGFloat
+        if alignRight {
+            x = (anchor?.maxX ?? barFrame.maxX - 8) - size.width
+        } else {
+            x = anchor?.minX ?? barFrame.minX + 8
+        }
+        x = min(max(barFrame.minX + 8, x), barFrame.maxX - size.width - 8)
+        return NSPoint(x: x, y: barFrame.maxY + 8)
+    }
+
+    public var isAgendaOpen: Bool { agendaPopup.isOpen }
+    public var isStartMenuOpen: Bool { startPopup.isOpen }
+    public var isClipboardOpen: Bool { clipboardPopup.isOpen }
 
     /// Opens or closes the popup with today's events and tasks, above the clock.
     public func toggleAgenda(anchor: NSRect? = nil) {
-        if isAgendaOpen {
-            closeAgenda()
+        if agendaPopup.isOpen {
+            agendaPopup.close()
             return
         }
-        guard started, let bar = bars.first(where: { anchor.map($0.panel.frame.intersects) ?? $0.isMain }) ?? bars.first else { return }
+        guard started, let bar = bar(for: anchor) else { return }
         hidePreview()
-        if agendaPanel == nil {
-            let panel = OverlayPanel(level: .popUpMenu, allowsKey: true)
-            panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle]
-            panel.hasShadow = true
-            agendaPanel = panel
-        }
-        guard let panel = agendaPanel else { return }
-        let host = FirstMouseHostingView(rootView: AgendaView(store: .shared, uses24Hour: settings.clock24Hour) { [weak self] in
-            self?.closeAgenda()
-        })
-        agendaHost = host
-        panel.contentView = GlassSurface.make(content: host, cornerRadius: 20)
+        closePopups()
         AgendaStore.shared.refresh()
-        positionAgenda(above: bar.panel.frame, anchor: anchor)
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        // Events arrive a moment after the first refresh and change the popup's height.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, self.isAgendaOpen else { return }
-            self.positionAgenda(above: bar.panel.frame, anchor: anchor)
+        let anchor = anchor ?? Self.screenRect(of: bar.model.clockFrame, in: bar.panel)
+        let view = AgendaView(store: .shared, uses24Hour: settings.clock24Hour, worldClocks: settings.worldClocks) { [weak self] in
+            self?.agendaPopup.close()
         }
-        agendaMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.closeAgenda()
+        agendaPopup.show(view) { [weak panel = bar.panel] size in
+            Self.origin(size: size, barFrame: panel?.frame ?? .zero, anchor: anchor, alignRight: true)
         }
-    }
-
-    private func positionAgenda(above barFrame: NSRect, anchor: NSRect?) {
-        guard let panel = agendaPanel, let host = agendaHost else { return }
-        let size = host.fittingSize
-        let right = anchor?.maxX ?? barFrame.maxX - 8
-        let x = min(max(barFrame.minX + 8, right - size.width), barFrame.maxX - size.width - 8)
-        panel.setFrame(NSRect(x: x, y: barFrame.maxY + 8, width: size.width, height: size.height), display: true)
     }
 
     public func closeAgenda() {
-        if let agendaMonitor { NSEvent.removeMonitor(agendaMonitor) }
-        agendaMonitor = nil
-        agendaPanel?.orderOut(nil)
+        agendaPopup.close()
+    }
+
+    /// Opens or closes the Start menu above the Start button.
+    public func toggleStartMenu(anchor: NSRect? = nil) {
+        if startPopup.isOpen {
+            startPopup.close()
+            return
+        }
+        guard started, settings.startEnabled, let bar = bar(for: anchor) else { return }
+        hidePreview()
+        closePopups()
+        AppCatalog.shared.refresh()
+        let anchor = anchor ?? Self.screenRect(of: bar.model.startFrame, in: bar.panel)
+        let view = StartMenuView(catalog: .shared, onLaunch: { [weak self] app in
+            self?.startPopup.close()
+            AppCatalog.shared.launch(app)
+        }, onDismiss: { [weak self] in self?.startPopup.close() })
+        startPopup.show(view) { [weak panel = bar.panel] size in
+            Self.origin(size: size, barFrame: panel?.frame ?? .zero, anchor: anchor, alignRight: false)
+        }
+    }
+
+    /// Opens or closes the clipboard history above its tray button.
+    public func toggleClipboard(anchor: NSRect? = nil) {
+        if clipboardPopup.isOpen {
+            clipboardPopup.close()
+            return
+        }
+        guard started, settings.isWidgetOn(.clipboard), let bar = bar(for: anchor) else { return }
+        hidePreview()
+        closePopups()
+        let anchor = anchor ?? Self.screenRect(of: bar.model.clipboardFrame, in: bar.panel)
+        let view = ClipboardView(history: .shared, onPick: { [weak self] entry in
+            self?.clipboardPopup.close()
+            ClipboardHistory.shared.use(entry, paste: true)
+        }, onDismiss: { [weak self] in self?.clipboardPopup.close() })
+        clipboardPopup.show(view) { [weak panel = bar.panel] size in
+            Self.origin(size: size, barFrame: panel?.frame ?? .zero, anchor: anchor, alignRight: true)
+        }
+    }
+
+    /// Slides every window aside to show the desktop; a second call brings them back.
+    public func toggleShowDesktop() {
+        hidePreview()
+        closePopups()
+        PrivateAPI.toggleShowDesktop()
     }
 
     // MARK: Test support

@@ -38,6 +38,7 @@ major = 0
 if s:
     major = int(s["os"].split(".")[0])
     check("accessibility granted", s["permissions"]["accessibility"])
+    check("Show Desktop is available", s["capabilities"].get("showDesktop") is True, str(s["capabilities"]))
     apps = [w["app"] for w in s["registry"]["windows"]]
     check("registry sees two TextEdit windows", apps.count("TextEdit") >= 2, str(apps))
     check("registry sees Calculator", "Calculator" in apps, str(apps))
@@ -155,6 +156,55 @@ agenda_closed = load("08i-agenda-closed")
 if agenda_open and agenda_closed:
     check("the clock popup opens", agenda_open["agenda"]["visible"], str(agenda_open["agenda"]))
     check("the clock popup closes", not agenda_closed["agenda"]["visible"], str(agenda_closed["agenda"]))
+
+short = load("08j-taskbar-short")
+if short:
+    check("the bar can be made short", abs(short["taskbar"][0]["frame"][3] - 28) < 1, str(short["taskbar"][0]["frame"]))
+
+start_open = load("08k-start-open")
+start_launched = load("08l-start-launched")
+start_hotkey = load("08m-start-hotkey")
+if start_open:
+    check("the Start menu opens and lists installed apps", start_open["start"]["open"] and start_open["start"]["apps"] >= 20,
+          str(start_open["start"]))
+if start_launched:
+    check("typing and Return in the Start menu opens the app",
+          not start_launched["start"]["open"] and start_launched["registry"]["focused"].startswith("Calculator"),
+          f"open={start_launched['start']['open']} focused={start_launched['registry']['focused']}")
+if start_hotkey:
+    check("Control-Escape opens the Start menu", start_hotkey["start"]["open"] and start_hotkey["hotkeys"]["start"],
+          str(start_hotkey["start"]["open"]))
+
+clipboard = load("08n-clipboard-open")
+if clipboard:
+    entries = clipboard["clipboard"]["entries"]
+    check("clipboard history lists recent copies, newest first",
+          clipboard["clipboard"]["open"] and entries[:2] == ["tribar clipboard second", "tribar clipboard first"], str(entries))
+
+widgets = load("08o-widgets")
+if widgets:
+    check("widgets can be switched on", "cpu" in widgets["widgets"]["enabled"] and widgets["hotkeys"]["clipboard"],
+          str(widgets["widgets"]))
+    check("Keep Awake switches on", widgets["widgets"]["keepAwake"] is True, str(widgets["widgets"]))
+    print("note: battery widget reads:", widgets["widgets"]["battery"], "| processor load:", widgets["widgets"]["cpu"])
+
+search = load("08q-switcher-search")
+search_done = load("08r-switcher-search-done")
+if search and search_done:
+    sw = search["switcher"]
+    check("searching in the switcher narrows the windows", sw["active"] and sw["visible"] and sw["count"] == 1
+          and sw["selected"].startswith("Calculator"), str(sw))
+    check("Return switches to the search result", not search_done["switcher"]["active"]
+          and search_done["registry"]["focused"].startswith("Calculator"), search_done["registry"]["focused"])
+
+notch_open = load("08u-notch-open")
+notch_closed = load("08v-notch-closed")
+if notch_open and notch_closed:
+    notch = notch_open["notch"]
+    check("the notch panel opens with a parked file", notch["available"] and notch["open"] and notch["shelf"] == ["tribar-alpha.txt"],
+          str(notch))
+    check("the notch panel closes and the shelf clears", not notch_closed["notch"]["open"] and notch_closed["notch"]["shelf"] == [],
+          str(notch_closed["notch"]))
 
 tray = load("10b-tray-open")
 if tray:

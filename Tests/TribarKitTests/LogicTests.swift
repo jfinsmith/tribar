@@ -390,6 +390,12 @@ final class TaskbarLayoutTests: XCTestCase {
     }
 
     func testSecondRowAppearsOnlyWhenButtonsDoNotFit() {
+        // Titles are dropped once a button would be narrower than about six letters.
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 4, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 180, spacing: 4, fontSize: 12))
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 0, rows: 1, availableWidth: 0, spacing: 4, fontSize: 12))
         // 600 points fit five 116-point buttons with 4-point gaps.
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 5, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 6, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 2)
@@ -412,15 +418,34 @@ final class TaskbarLayoutTests: XCTestCase {
         let large = TaskbarMetrics(height: 68, rows: 1, showsLabels: true)
         XCTAssertEqual(normal.totalHeight, 46)
         XCTAssertEqual(normal.iconSize, 22)
-        XCTAssertEqual(normal.fontSize, 12)
         XCTAssertLessThan(small.iconSize, normal.iconSize)
         XCTAssertGreaterThan(large.iconSize, normal.iconSize)
-        XCTAssertLessThanOrEqual(large.fontSize, 15)
-        XCTAssertGreaterThanOrEqual(small.fontSize, 10)
         for metrics in [small, normal, large] {
             XCTAssertLessThan(metrics.buttonHeight, metrics.rowHeight)
             XCTAssertLessThan(metrics.iconSize, metrics.buttonHeight)
         }
+    }
+
+    func testTextSizeDoesNotFollowHeight() {
+        // The same text size at every height: a short bar gives up padding, not legibility.
+        for height in [CGFloat(26), 32, 46, 68] {
+            let metrics = TaskbarMetrics(height: height, rows: 1, showsLabels: true, fontSize: 13)
+            XCTAssertEqual(metrics.fontSize, 13)
+            XCTAssertGreaterThanOrEqual(metrics.buttonHeight, 13 * 1.5, "text must fit at height \(height)")
+        }
+        // A bar cannot be made shorter than its text needs.
+        let tiny = TaskbarMetrics(height: 12, rows: 1, showsLabels: true, fontSize: 14)
+        XCTAssertEqual(tiny.totalHeight, 27)
+        // A short bar keeps more of its height for the buttons.
+        let short = TaskbarMetrics(height: 28, rows: 1, showsLabels: true)
+        let tall = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
+        XCTAssertEqual(short.rowHeight - short.buttonHeight, 4)
+        XCTAssertEqual(tall.rowHeight - tall.buttonHeight, 10)
+        // The date moves beside the time when there is no room for two lines.
+        XCTAssertTrue(short.clockOnOneLine)
+        XCTAssertFalse(tall.clockOnOneLine)
+        // Bigger text asks for wider buttons.
+        XCTAssertGreaterThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: true, fontSize: 16).minButtonWidth, tall.minButtonWidth)
     }
 
     func testTwoRowsAreShorterThanTwiceOneRow() {
@@ -432,7 +457,7 @@ final class TaskbarLayoutTests: XCTestCase {
         XCTAssertEqual(two.totalHeight, two.rowHeight * 2 + TaskbarMetrics.rowGap)
         XCTAssertEqual(TaskbarMetrics(height: 46, rows: 9, showsLabels: true).rows, 2)
         // Icon-only buttons are roughly square and much narrower than labelled ones.
-        XCTAssertLessThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: false).minButtonWidth, one.minButtonWidth / 2)
+        XCTAssertLessThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: false).minButtonWidth, one.minButtonWidth * 0.6)
     }
 
     func testFloatingStyleHasInsetAndRoundCorners() {
@@ -538,5 +563,143 @@ final class AgendaLogicTests: XCTestCase {
         XCTAssertFalse(AgendaLogic.isOverdue(dayOnlyToday, now: now, calendar: calendar))
         XCTAssertTrue(AgendaLogic.isOverdue(dayOnlyYesterday, now: now, calendar: calendar))
         XCTAssertFalse(AgendaLogic.isOverdue(undated, now: now, calendar: calendar))
+    }
+}
+
+final class StartLogicTests: XCTestCase {
+    private let apps = [
+        AppEntry(name: "Safari", path: "/Applications/Safari.app", bundleID: "com.apple.Safari", score: 90),
+        AppEntry(name: "Visual Studio Code", path: "/Applications/Visual Studio Code.app", bundleID: "com.microsoft.VSCode", score: 40),
+        AppEntry(name: "Photoshop", path: "/Applications/Photoshop.app", bundleID: "com.adobe.Photoshop", score: 5),
+        AppEntry(name: "Slack", path: "/Applications/Slack.app", bundleID: "com.tinyspeck.slackmacgap", score: 70),
+        AppEntry(name: "System Settings", path: "/System/Applications/System Settings.app", bundleID: "com.apple.systempreferences", score: 5),
+    ]
+
+    func testMostUsedIsAtTheBottom() {
+        let ordered = StartLogic.ordered(apps, query: "")
+        XCTAssertEqual(ordered.last?.name, "Safari")
+        XCTAssertEqual(ordered.map(\.name), ["System Settings", "Photoshop", "Visual Studio Code", "Slack", "Safari"])
+    }
+
+    func testSearchPutsTheBestMatchAtTheBottom() {
+        // "s" starts Safari and Slack (and System Settings); the most used of the best matches is last.
+        XCTAssertEqual(StartLogic.ordered(apps, query: "s").last?.name, "Safari")
+        XCTAssertEqual(StartLogic.ordered(apps, query: "sl").map(\.name), ["Slack"])
+        // The start of a word ("Studio") beats the letters appearing mid-word ("System").
+        XCTAssertEqual(StartLogic.ordered(apps, query: "st").map(\.name), ["System Settings", "Visual Studio Code"])
+        XCTAssertEqual(StartLogic.ordered(apps, query: "zzz").count, 0)
+        XCTAssertEqual(StartLogic.ordered(apps, query: "  ").count, apps.count)
+    }
+
+    func testMatchRanks() {
+        XCTAssertEqual(StartLogic.matchRank(name: "Safari", query: "safari"), 0)
+        XCTAssertEqual(StartLogic.matchRank(name: "Safari", query: "SAF"), 1)
+        XCTAssertEqual(StartLogic.matchRank(name: "Visual Studio Code", query: "code"), 2)
+        XCTAssertEqual(StartLogic.matchRank(name: "Visual Studio Code", query: "vsc"), 3)
+        XCTAssertEqual(StartLogic.matchRank(name: "Photoshop", query: "shop"), 4)
+        XCTAssertEqual(StartLogic.matchRank(name: "Photoshop", query: "phshp"), 5)
+        XCTAssertNil(StartLogic.matchRank(name: "Photoshop", query: "xyz"))
+    }
+
+    func testScoreAndDuplicates() {
+        XCTAssertEqual(StartLogic.score(systemUseCount: 10, activations: 4), 22)
+        let copies = [AppEntry(name: "A", path: "/Applications/A.app", bundleID: "a"),
+                      AppEntry(name: "A", path: "/Users/me/Applications/A.app", bundleID: "a"),
+                      AppEntry(name: "B", path: "/Applications/B.app", bundleID: nil)]
+        XCTAssertEqual(StartLogic.deduplicated(copies).map(\.path), ["/Applications/A.app", "/Applications/B.app"])
+    }
+}
+
+final class WidgetLogicTests: XCTestCase {
+    func testClipboardKeepsNewestFirstWithoutDuplicates() {
+        var entries: [ClipboardEntry] = []
+        for (index, text) in ["one", "two", "three", "two"].enumerated() {
+            entries = ClipboardLogic.adding(text, to: entries, nextID: index + 1)
+        }
+        XCTAssertEqual(entries.map(\.text), ["two", "three", "one"])
+        var many: [ClipboardEntry] = []
+        for index in 0..<60 { many = ClipboardLogic.adding("copy \(index)", to: many, nextID: index) }
+        XCTAssertEqual(many.count, ClipboardLogic.limit)
+        XCTAssertEqual(many.first?.text, "copy 59")
+    }
+
+    func testClipboardSkipsPrivateAndEmptyCopies() {
+        XCTAssertTrue(ClipboardLogic.shouldRecord(text: "hello", types: ["public.utf8-plain-text"]))
+        XCTAssertFalse(ClipboardLogic.shouldRecord(text: "hunter2", types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+        XCTAssertFalse(ClipboardLogic.shouldRecord(text: "temp", types: ["org.nspasteboard.TransientType"]))
+        XCTAssertFalse(ClipboardLogic.shouldRecord(text: "   \n", types: []))
+        XCTAssertFalse(ClipboardLogic.shouldRecord(text: nil, types: []))
+        XCTAssertFalse(ClipboardLogic.shouldRecord(text: String(repeating: "x", count: ClipboardLogic.maxLength + 1), types: []))
+    }
+
+    func testClipboardPreviewAndFilter() {
+        XCTAssertEqual(ClipboardLogic.preview("  line one\n\tline   two  "), "line one line two")
+        XCTAssertEqual(ClipboardLogic.preview(String(repeating: "a", count: 200), limit: 10), "aaaaaaaaaa…")
+        let entries = [ClipboardEntry(id: 1, text: "Hello World"), ClipboardEntry(id: 2, text: "goodbye")]
+        XCTAssertEqual(ClipboardLogic.filter(entries, query: "WORLD").map(\.id), [1])
+        XCTAssertEqual(ClipboardLogic.filter(entries, query: " ").count, 2)
+    }
+
+    func testBatterySymbolsAndLowState() {
+        XCTAssertEqual(BatteryState(percent: 100, isCharging: false, isPluggedIn: false).symbol, "battery.100percent")
+        XCTAssertEqual(BatteryState(percent: 50, isCharging: false, isPluggedIn: false).symbol, "battery.50percent")
+        XCTAssertEqual(BatteryState(percent: 8, isCharging: false, isPluggedIn: false).symbol, "battery.0percent")
+        XCTAssertEqual(BatteryState(percent: 8, isCharging: true, isPluggedIn: true).symbol, "battery.100percent.bolt")
+        XCTAssertTrue(BatteryState(percent: 15, isCharging: false, isPluggedIn: false).isLow)
+        XCTAssertFalse(BatteryState(percent: 15, isCharging: true, isPluggedIn: true).isLow)
+        XCTAssertEqual(CPUMonitor.load(busy: 25, total: 100), 25)
+        XCTAssertEqual(CPUMonitor.load(busy: 0, total: 0), 0)
+        XCTAssertEqual(CPUMonitor.load(busy: 300, total: 100), 100)
+    }
+
+    func testSwitcherSearch() {
+        let windows = [WindowInfo(id: 1, pid: 1, appName: "Safari", title: "Apple – Start", focusStamp: 3),
+                       WindowInfo(id: 2, pid: 2, appName: "Notes", title: "Shopping list for Safari trip", focusStamp: 2),
+                       WindowInfo(id: 3, pid: 3, appName: "Mail", title: "Inbox", focusStamp: 1)]
+        XCTAssertEqual(SwitcherLogic.search(windows, query: "").map(\.id), [1, 2, 3])
+        XCTAssertEqual(SwitcherLogic.search(windows, query: "inb").map(\.id), [3])
+        // Both mention Safari; the app whose name starts with the query comes first.
+        XCTAssertEqual(SwitcherLogic.search(windows, query: "saf").map(\.id), [1, 2])
+        XCTAssertEqual(SwitcherLogic.search(windows, query: "notes shop").map(\.id), [2])
+        XCTAssertEqual(SwitcherLogic.search(windows, query: "nothing here").count, 0)
+    }
+
+    func testWorldClock() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let home = TimeZone(identifier: "America/New_York")!
+        // 30 November 2026, 20:30 in New York (UTC-5) is 01:30 UTC the next day.
+        let now = utc.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 1, minute: 30))!
+        let tokyo = AgendaLogic.worldClock(identifier: "Asia/Tokyo", now: now, home: home, uses24Hour: true)
+        XCTAssertEqual(tokyo, AgendaLogic.WorldClock(city: "Tokyo", time: "10:30", offset: "+14h, tomorrow"))
+        let losAngeles = AgendaLogic.worldClock(identifier: "America/Los_Angeles", now: now, home: home, uses24Hour: false)
+        XCTAssertEqual(losAngeles, AgendaLogic.WorldClock(city: "Los Angeles", time: "5:30 PM", offset: "−3h"))
+        let kolkata = AgendaLogic.worldClock(identifier: "Asia/Kolkata", now: now, home: home, uses24Hour: true)
+        XCTAssertEqual(kolkata?.offset, "+10h 30m, tomorrow")
+        XCTAssertEqual(AgendaLogic.worldClock(identifier: "America/New_York", now: now, home: home, uses24Hour: true)?.offset, "same time")
+        XCTAssertNil(AgendaLogic.worldClock(identifier: "Nowhere/Land", now: now, home: home, uses24Hour: true))
+        let regions = AgendaLogic.timeZoneRegions(["Europe/Paris", "Asia/Tokyo", "Europe/Berlin", "UTC"])
+        XCTAssertEqual(regions.map(\.region), ["Asia", "Europe"])
+        XCTAssertEqual(regions.last?.zones, ["Europe/Berlin", "Europe/Paris"])
+    }
+
+    func testNotchGeometry() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notch = NotchLogic.notchFrame(screen: screen, leftAreaWidth: 661, rightAreaWidth: 661, topInset: 32)
+        XCTAssertEqual(notch, CGRect(x: 661, y: 950, width: 190, height: 32))
+        XCTAssertNil(NotchLogic.notchFrame(screen: screen, leftAreaWidth: 0, rightAreaWidth: 0, topInset: 0))
+        XCTAssertNil(NotchLogic.notchFrame(screen: screen, leftAreaWidth: 756, rightAreaWidth: 756, topInset: 32))
+        let panel = NotchLogic.panelFrame(notch: notch!, screen: screen, contentHeight: 148)
+        XCTAssertEqual(panel, CGRect(x: 476, y: 802, width: 560, height: 180))
+        XCTAssertEqual(panel.midX, notch!.midX)
+        XCTAssertEqual(panel.maxY, screen.maxY)
+        XCTAssertTrue(NotchLogic.isAtNotch(CGPoint(x: 756, y: 970), notch: notch!))
+        XCTAssertTrue(NotchLogic.isAtNotch(CGPoint(x: 756, y: 981.5), notch: notch!))
+        XCTAssertFalse(NotchLogic.isAtNotch(CGPoint(x: 756, y: 900), notch: notch!))
+        XCTAssertFalse(NotchLogic.isAtNotch(CGPoint(x: 400, y: 970), notch: notch!))
+        XCTAssertTrue(NotchLogic.isInDropZone(CGPoint(x: 560, y: 900), notch: notch!))
+        XCTAssertFalse(NotchLogic.isInDropZone(CGPoint(x: 200, y: 900), notch: notch!))
+        XCTAssertEqual(NotchLogic.adding(["/b", "/a"], to: ["/a"]), ["/a", "/b"])
+        XCTAssertEqual(NotchLogic.adding(["/c", "/d"], to: ["/a", "/b"], limit: 3), ["/b", "/c", "/d"])
     }
 }

@@ -52,6 +52,54 @@ public enum TaskbarAlignment: String, CaseIterable, Identifiable {
     }
 }
 
+public enum StartIcon: String, CaseIterable, Identifiable {
+    case apple, grid, tribar
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .apple: return "Silver apple"
+        case .grid: return "Grid"
+        case .tribar: return "Three bars"
+        }
+    }
+}
+
+public enum StartShortcut: String, CaseIterable, Identifiable {
+    case controlEscape, controlOptionSpace, none
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .controlEscape: return "Control-Escape"
+        case .controlOptionSpace: return "Control-Option-Space"
+        case .none: return "None"
+        }
+    }
+}
+
+/// The small extras that can sit next to the clock.
+public enum TaskbarWidget: String, CaseIterable, Identifiable {
+    case media, cpu, battery, keepAwake, clipboard
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .media: return "Media controls"
+        case .cpu: return "Processor load"
+        case .battery: return "Battery"
+        case .keepAwake: return "Keep awake"
+        case .clipboard: return "Clipboard history"
+        }
+    }
+    public var note: String {
+        switch self {
+        case .media: return "Previous, play or pause, next. Works with whatever app is playing."
+        case .cpu: return "How busy the processor is, updated every two seconds."
+        case .battery: return "Charge and whether it is charging. Hidden on Macs without a battery."
+        case .keepAwake: return "Click to stop the display sleeping until you click again."
+        case .clipboard: return "Recent text you copied. Kept in memory only and forgotten when Tribar quits; text marked private by password managers is skipped."
+        }
+    }
+}
+
 public enum TaskbarTint: String, CaseIterable, Identifiable {
     case none, accent, dark, light
     public var id: String { rawValue }
@@ -70,7 +118,8 @@ public final class Settings: ObservableObject {
     public static let shared = Settings()
     private let defaults = UserDefaults.standard
 
-    public static let taskbarHeightRange: ClosedRange<Double> = 32...68
+    public static let taskbarHeightRange: ClosedRange<Double> = 26...68
+    public static let taskbarTextSizeRange: ClosedRange<Double> = 10...16
 
     // Modules
     @Published public var switcherEnabled: Bool { didSet { defaults.set(switcherEnabled, forKey: Key.switcherEnabled) } }
@@ -104,6 +153,26 @@ public final class Settings: ObservableObject {
     @Published public var taskbarShowsClock: Bool { didSet { defaults.set(taskbarShowsClock, forKey: Key.taskbarShowsClock) } }
     @Published public var clockShowsDate: Bool { didSet { defaults.set(clockShowsDate, forKey: Key.clockShowsDate) } }
     @Published public var clock24Hour: Bool { didSet { defaults.set(clock24Hour, forKey: Key.clock24Hour) } }
+    @Published public var taskbarTextSize: Double { didSet { defaults.set(taskbarTextSize, forKey: Key.taskbarTextSize) } }
+    @Published public var taskbarShowsShowDesktop: Bool { didSet { defaults.set(taskbarShowsShowDesktop, forKey: Key.taskbarShowsShowDesktop) } }
+    @Published public var taskbarWidgets: [String] { didSet { defaults.set(taskbarWidgets, forKey: Key.taskbarWidgets) } }
+    @Published public var worldClocks: [String] { didSet { defaults.set(worldClocks, forKey: Key.worldClocks) } }
+
+    // Start menu
+    @Published public var startEnabled: Bool { didSet { defaults.set(startEnabled, forKey: Key.startEnabled) } }
+    @Published public var startIcon: StartIcon { didSet { defaults.set(startIcon.rawValue, forKey: Key.startIcon) } }
+    @Published public var startShortcut: StartShortcut { didSet { defaults.set(startShortcut.rawValue, forKey: Key.startShortcut) } }
+
+    // Notch
+    @Published public var notchEnabled: Bool { didSet { defaults.set(notchEnabled, forKey: Key.notchEnabled) } }
+
+    public func isWidgetOn(_ widget: TaskbarWidget) -> Bool { taskbarWidgets.contains(widget.rawValue) }
+
+    public func setWidget(_ widget: TaskbarWidget, on: Bool) {
+        var list = taskbarWidgets.filter { $0 != widget.rawValue }
+        if on { list.append(widget.rawValue) }
+        taskbarWidgets = list
+    }
 
     private enum Key {
         static let switcherEnabled = "switcherEnabled"
@@ -130,6 +199,14 @@ public final class Settings: ObservableObject {
         static let taskbarShowsClock = "taskbarShowsClock"
         static let clockShowsDate = "clockShowsDate"
         static let clock24Hour = "clock24Hour"
+        static let taskbarTextSize = "taskbarTextSize"
+        static let taskbarShowsShowDesktop = "taskbarShowsShowDesktop"
+        static let taskbarWidgets = "taskbarWidgets"
+        static let worldClocks = "worldClocks"
+        static let startEnabled = "startEnabled"
+        static let startIcon = "startIcon"
+        static let startShortcut = "startShortcut"
+        static let notchEnabled = "notchEnabled"
     }
 
     private init() {
@@ -158,6 +235,15 @@ public final class Settings: ObservableObject {
             Key.taskbarShowsClock: true,
             Key.clockShowsDate: true,
             Key.clock24Hour: false,
+            Key.taskbarTextSize: 12.0,
+            Key.taskbarShowsShowDesktop: true,
+            Key.taskbarWidgets: [TaskbarWidget.media.rawValue, TaskbarWidget.battery.rawValue,
+                                 TaskbarWidget.keepAwake.rawValue, TaskbarWidget.clipboard.rawValue],
+            Key.worldClocks: [String](),
+            Key.startEnabled: true,
+            Key.startIcon: StartIcon.apple.rawValue,
+            Key.startShortcut: StartShortcut.controlEscape.rawValue,
+            Key.notchEnabled: true,
         ])
         switcherEnabled = defaults.bool(forKey: Key.switcherEnabled)
         taskbarEnabled = defaults.bool(forKey: Key.taskbarEnabled)
@@ -183,6 +269,15 @@ public final class Settings: ObservableObject {
         taskbarShowsClock = defaults.bool(forKey: Key.taskbarShowsClock)
         clockShowsDate = defaults.bool(forKey: Key.clockShowsDate)
         clock24Hour = defaults.bool(forKey: Key.clock24Hour)
+        let textSize = defaults.double(forKey: Key.taskbarTextSize)
+        taskbarTextSize = min(max(textSize, Self.taskbarTextSizeRange.lowerBound), Self.taskbarTextSizeRange.upperBound)
+        taskbarShowsShowDesktop = defaults.bool(forKey: Key.taskbarShowsShowDesktop)
+        taskbarWidgets = defaults.stringArray(forKey: Key.taskbarWidgets) ?? []
+        worldClocks = defaults.stringArray(forKey: Key.worldClocks) ?? []
+        startEnabled = defaults.bool(forKey: Key.startEnabled)
+        startIcon = StartIcon(rawValue: defaults.string(forKey: Key.startIcon) ?? "") ?? .apple
+        startShortcut = StartShortcut(rawValue: defaults.string(forKey: Key.startShortcut) ?? "") ?? .controlEscape
+        notchEnabled = defaults.bool(forKey: Key.notchEnabled)
         if let saved = defaults.stringArray(forKey: Key.pinnedBundleIDs) {
             pinnedBundleIDs = saved
         } else {

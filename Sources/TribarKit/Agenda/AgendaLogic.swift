@@ -64,6 +64,51 @@ public enum AgendaLogic {
         return task.hasDueTime ? due < now : due < calendar.startOfDay(for: now)
     }
 
+    public struct WorldClock: Equatable {
+        public var city: String
+        public var time: String
+        /// How far ahead or behind home it is, and the day when that differs: "+9h, tomorrow".
+        public var offset: String
+    }
+
+    /// One row of the world clock list, or nil for an unknown time zone.
+    public static func worldClock(identifier: String, now: Date, home: TimeZone, uses24Hour: Bool) -> WorldClock? {
+        guard let zone = TimeZone(identifier: identifier) else { return nil }
+        let city = (identifier.split(separator: "/").last.map(String.init) ?? identifier).replacingOccurrences(of: "_", with: " ")
+        let minutes = (zone.secondsFromGMT(for: now) - home.secondsFromGMT(for: now)) / 60
+        var offset: String
+        if minutes == 0 {
+            offset = "same time"
+        } else {
+            let sign = minutes > 0 ? "+" : "−"
+            let hours = abs(minutes) / 60, remainder = abs(minutes) % 60
+            offset = remainder == 0 ? "\(sign)\(hours)h" : "\(sign)\(hours)h \(remainder)m"
+        }
+        var homeCalendar = Calendar(identifier: .gregorian)
+        homeCalendar.timeZone = home
+        var zoneCalendar = Calendar(identifier: .gregorian)
+        zoneCalendar.timeZone = zone
+        let homeDay = homeCalendar.dateComponents([.year, .month, .day], from: now)
+        let zoneDay = zoneCalendar.dateComponents([.year, .month, .day], from: now)
+        if homeDay != zoneDay {
+            let zoneAsHome = homeCalendar.date(from: zoneDay) ?? now
+            let homeStart = homeCalendar.date(from: homeDay) ?? now
+            offset += zoneAsHome > homeStart ? ", tomorrow" : ", yesterday"
+        }
+        return WorldClock(city: city, time: clockText(now, uses24Hour: uses24Hour, timeZone: zone), offset: offset)
+    }
+
+    /// Time zones grouped by region for the "add a clock" menu, cities in alphabetical order.
+    public static func timeZoneRegions(_ identifiers: [String]) -> [(region: String, zones: [String])] {
+        var groups: [String: [String]] = [:]
+        for identifier in identifiers {
+            let parts = identifier.split(separator: "/")
+            guard parts.count >= 2 else { continue }
+            groups[String(parts[0]), default: []].append(identifier)
+        }
+        return groups.keys.sorted().map { ($0, groups[$0]!.sorted()) }
+    }
+
     /// A clock time such as "9:05 AM" or "09:05".
     public static func clockText(_ date: Date, uses24Hour: Bool, timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
