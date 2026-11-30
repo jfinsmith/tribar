@@ -5,6 +5,9 @@ final class SwitcherModel: ObservableObject {
     @Published var windows: [WindowInfo] = []
     @Published var selection: Int = 0
     @Published var shown = false
+    /// The search text while searching, or nil when the switcher is not in search mode.
+    @Published var query: String?
+    var searchHeight: CGFloat { query == nil ? 0 : 44 }
     @Published var layout = SwitcherLayout.compute(count: 1, screen: CGSize(width: 1440, height: 900))
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
@@ -18,18 +21,40 @@ struct SwitcherView: View {
         let layout = model.layout
         let columns = Array(repeating: GridItem(.fixed(layout.cell.width), spacing: SwitcherLayout.spacing),
                             count: layout.columns)
-        LazyVGrid(columns: columns, spacing: SwitcherLayout.spacing) {
-            ForEach(Array(model.windows.enumerated()), id: \.element.id) { index, window in
-                SwitcherCell(window: window,
-                             image: thumbnails.images[window.id],
-                             selected: index == model.selection,
-                             layout: layout)
-                    .onHover { inside in if inside { model.onHover?(index) } }
-                    .onTapGesture { model.onClick?(index) }
+        VStack(spacing: 0) {
+            if let query = model.query {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Text(query.isEmpty ? "Type to search windows" : query)
+                        .foregroundStyle(query.isEmpty ? .secondary : .primary)
+                    Spacer()
+                    Text("Return to switch · Esc to cancel").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .font(.system(size: 15))
+                .padding(.horizontal, SwitcherLayout.padding + 4)
+                .frame(height: model.searchHeight)
+            }
+            if model.windows.isEmpty {
+                Text("No window matches")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LazyVGrid(columns: columns, spacing: SwitcherLayout.spacing) {
+                    ForEach(Array(model.windows.enumerated()), id: \.element.id) { index, window in
+                        SwitcherCell(window: window,
+                                     image: thumbnails.images[window.id],
+                                     selected: index == model.selection,
+                                     layout: layout)
+                            .onHover { inside in if inside { model.onHover?(index) } }
+                            .onTapGesture { model.onClick?(index) }
+                    }
+                }
+                .padding(SwitcherLayout.padding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(SwitcherLayout.padding)
-        .frame(width: layout.panel.width, height: layout.panel.height)
+        .frame(width: max(layout.panel.width, model.query == nil ? 0 : 360), height: layout.panel.height + model.searchHeight)
         .scaleEffect(model.shown ? 1 : 0.96)
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.shown)
     }

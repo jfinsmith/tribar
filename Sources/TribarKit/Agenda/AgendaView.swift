@@ -6,6 +6,7 @@ struct AgendaView: View {
     static let width: CGFloat = 320
     @ObservedObject var store: AgendaStore
     var uses24Hour: Bool
+    var worldClocks: [String] = []
     var onDismiss: () -> Void
 
     private let calendar = Calendar.current
@@ -31,6 +32,23 @@ struct AgendaView: View {
             }
 
             MonthGridView(date: now, calendar: calendar)
+
+            if !worldClocks.isEmpty {
+                Divider()
+                VStack(spacing: 5) {
+                    ForEach(worldClocks, id: \.self) { identifier in
+                        if let clock = AgendaLogic.worldClock(identifier: identifier, now: now, home: calendar.timeZone,
+                                                              uses24Hour: uses24Hour) {
+                            HStack {
+                                Text(clock.city).font(.system(size: 13))
+                                Text(clock.offset).font(.system(size: 11)).foregroundStyle(.secondary)
+                                Spacer()
+                                Text(clock.time).font(.system(size: 13, weight: .medium)).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
 
             Divider()
             section(title: "Today", actionTitle: "Open Calendar", action: AgendaStore.openCalendar) {

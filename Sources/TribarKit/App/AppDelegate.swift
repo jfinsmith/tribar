@@ -5,6 +5,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public private(set) var switcher: SwitcherController?
     public private(set) var taskbar: TaskbarController?
     public private(set) var menuBar: MenuBarController?
+    public private(set) var notch: NotchController?
 
     private let settings = Settings.shared
     private let registry = WindowRegistry.shared
@@ -55,6 +56,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         switcher?.stop()
+        notch?.stop()
         menuBar?.prepareForTermination()
         taskbar?.stop()
         DockHider.restore()
@@ -106,6 +108,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             menuBar?.stop()
             taskbar?.setTrayCount(nil)
+        }
+
+        if settings.notchEnabled {
+            if notch == nil { notch = NotchController() }
+            notch?.start()
+        } else {
+            notch?.stop()
         }
 
         if !settings.useThumbnails { Thumbnailer.shared.clear() }

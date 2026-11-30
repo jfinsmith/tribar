@@ -14,6 +14,8 @@ final class TaskbarModel: ObservableObject {
     var frames: [String: CGRect] = [:]
     var trayFrame: CGRect = .zero
     var clockFrame: CGRect = .zero
+    var startFrame: CGRect = .zero
+    var clipboardFrame: CGRect = .zero
 
     var onActivate: ((TaskbarButton) -> Void)?
     var onFocusWindow: ((TaskbarItem) -> Void)?
@@ -25,6 +27,9 @@ final class TaskbarModel: ObservableObject {
     var onHover: ((TaskbarButton?, CGRect) -> Void)?
     var onClockClick: ((CGRect) -> Void)?
     var onTrayClick: ((CGRect) -> Void)?
+    var onStartClick: ((CGRect) -> Void)?
+    var onClipboardClick: ((CGRect) -> Void)?
+    var onShowDesktop: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onQuitTribar: (() -> Void)?
     var isPinned: ((String) -> Bool)?
@@ -52,6 +57,13 @@ struct TaskbarView: View {
         let appearance = model.appearance
         let metrics = model.metrics
         HStack(spacing: 6) {
+            if appearance.showsStart {
+                BarButton(height: metrics.totalHeight, help: "Start") { model.onStartClick?(model.startFrame) } label: {
+                    StartIconView(icon: appearance.startIcon, size: min(metrics.totalHeight - 12, 26))
+                        .frame(width: min(metrics.totalHeight - 6, 32))
+                }
+                .background(frameReader { model.startFrame = $0 })
+            }
             if appearance.alignment == .center { Spacer(minLength: 0) }
             if appearance.showsPins, !model.pins.isEmpty {
                 HStack(spacing: 2) {
@@ -86,19 +98,21 @@ struct TaskbarView: View {
                 }
             }
             Spacer(minLength: 4)
+            WidgetsView(widgets: appearance.widgets, metrics: metrics) { model.onClipboardClick?(model.clipboardFrame) }
+                .background(frameReader { model.clipboardFrame = $0 })
             if let count = model.trayCount, appearance.showsTray {
                 TrayButton(count: count, metrics: metrics) { model.onTrayClick?(model.trayFrame) }
-                    .background(GeometryReader { proxy in
-                        Color.clear.onAppear { model.trayFrame = proxy.frame(in: .named(Self.space)) }
-                            .onChange(of: proxy.frame(in: .named(Self.space))) { _, frame in model.trayFrame = frame }
-                    })
+                    .background(frameReader { model.trayFrame = $0 })
+            }
+            if appearance.showsShowDesktop {
+                BarButton(height: metrics.totalHeight, help: "Show the desktop") { model.onShowDesktop?() } label: {
+                    Image(systemName: "macwindow.on.rectangle").font(.system(size: metrics.fontSize + 1))
+                        .frame(width: metrics.fontSize + 12)
+                }
             }
             if appearance.showsClock {
                 ClockButton(appearance: appearance, metrics: metrics) { model.onClockClick?(model.clockFrame) }
-                    .background(GeometryReader { proxy in
-                        Color.clear.onAppear { model.clockFrame = proxy.frame(in: .named(Self.space)) }
-                            .onChange(of: proxy.frame(in: .named(Self.space))) { _, frame in model.clockFrame = frame }
-                    })
+                    .background(frameReader { model.clockFrame = $0 })
             }
         }
         .padding(.horizontal, 10)
@@ -125,6 +139,15 @@ struct TaskbarView: View {
         case .dark: return .dark
         case .light: return .light
         case .none, .accent: return systemScheme
+        }
+    }
+
+    /// Reports a view's frame in the bar's coordinates, now and whenever it changes.
+    private func frameReader(_ store: @escaping (CGRect) -> Void) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { store(proxy.frame(in: .named(Self.space))) }
+                .onChange(of: proxy.frame(in: .named(Self.space))) { _, frame in store(frame) }
         }
     }
 
@@ -175,6 +198,29 @@ private struct BadgeView: View {
     }
 }
 
+/// A plain icon button on the bar with the shared hover highlight.
+struct BarButton<Label: View>: View {
+    let height: CGFloat
+    let help: String
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .padding(.horizontal, 5)
+                .frame(height: max(20, height - 8))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+    }
+}
+
 private struct PinButton: View {
     let pin: PinnedApp
     let metrics: TaskbarMetrics
@@ -183,20 +229,21 @@ private struct PinButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                AppIcon(bundleID: pin.bundleID)
-                    .frame(width: metrics.pinIconSize, height: metrics.pinIconSize)
-                    .overlay(alignment: .topTrailing) {
-                        if let badge = pin.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
-                    }
-                Circle()
-                    .fill(Color.primary.opacity(pin.isRunning ? 0.7 : 0))
-                    .frame(width: 4, height: 4)
-            }
-            .frame(width: metrics.pinIconSize + 12, height: metrics.totalHeight - 6)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
-            .contentShape(Rectangle())
+            AppIcon(bundleID: pin.bundleID)
+                .frame(width: metrics.pinIconSize, height: metrics.pinIconSize)
+                .overlay(alignment: .topTrailing) {
+                    if let badge = pin.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
+                }
+                .frame(width: metrics.pinIconSize + 12, height: metrics.totalHeight - 4)
+                .overlay(alignment: .bottom) {
+                    Circle()
+                        .fill(Color.primary.opacity(pin.isRunning ? 0.7 : 0))
+                        .frame(width: 4, height: 4)
+                        .padding(.bottom, 1)
+                }
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -291,19 +338,31 @@ private struct ClockButton: View {
     var body: some View {
         Button(action: action) {
             TimelineView(.periodic(from: .now, by: 15)) { context in
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(AgendaLogic.clockText(context.date, uses24Hour: appearance.clock24Hour))
-                        .font(.system(size: metrics.fontSize, weight: .medium))
-                    if appearance.clockShowsDate, metrics.totalHeight >= 38 {
-                        Text(context.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                            .font(.system(size: max(9, metrics.fontSize - 2)))
-                            .foregroundStyle(.secondary)
+                let time = Text(AgendaLogic.clockText(context.date, uses24Hour: appearance.clock24Hour))
+                    .font(.system(size: metrics.fontSize, weight: .medium))
+                let date = Text(context.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                    .font(.system(size: max(10, metrics.fontSize - 1.5)))
+                    .foregroundStyle(.secondary)
+                Group {
+                    if !appearance.clockShowsDate {
+                        time
+                    } else if metrics.clockOnOneLine {
+                        // A short bar has no room for two lines, so the date moves beside the time.
+                        HStack(spacing: 7) {
+                            date
+                            time
+                        }
+                    } else {
+                        VStack(alignment: .trailing, spacing: 1) {
+                            time
+                            date
+                        }
                     }
                 }
                 .monospacedDigit()
             }
             .padding(.horizontal, 7)
-            .frame(height: metrics.totalHeight - 8)
+            .frame(height: max(20, metrics.totalHeight - 8))
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
             .contentShape(Rectangle())
@@ -311,6 +370,66 @@ private struct ClockButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("Today's events and tasks")
+    }
+}
+
+/// The optional extras that sit left of the tray and the clock.
+private struct WidgetsView: View {
+    let widgets: Set<TaskbarWidget>
+    let metrics: TaskbarMetrics
+    let onClipboard: () -> Void
+    @ObservedObject private var battery = BatteryMonitor.shared
+    @ObservedObject private var cpu = CPUMonitor.shared
+    @ObservedObject private var awake = KeepAwake.shared
+
+    var body: some View {
+        let size = metrics.fontSize
+        HStack(spacing: 2) {
+            if widgets.contains(.media) {
+                HStack(spacing: 0) {
+                    media("backward.fill", .previous, "Previous track")
+                    media("playpause.fill", .playPause, "Play or pause")
+                    media("forward.fill", .next, "Next track")
+                }
+            }
+            if widgets.contains(.cpu) {
+                HStack(spacing: 4) {
+                    Image(systemName: "cpu").font(.system(size: size))
+                    Text("\(cpu.percent)%").font(.system(size: size, weight: .medium)).monospacedDigit()
+                        .frame(minWidth: size * 2.3, alignment: .trailing)
+                }
+                .padding(.horizontal, 5)
+                .help("Processor load")
+            }
+            if widgets.contains(.battery), let state = battery.state {
+                HStack(spacing: 4) {
+                    Text("\(state.percent)%").font(.system(size: size, weight: .medium)).monospacedDigit()
+                    Image(systemName: state.symbol).font(.system(size: size + 3))
+                        .foregroundStyle(state.isLow ? Color.red : Color.primary)
+                }
+                .padding(.horizontal, 5)
+                .help(state.isCharging ? "Battery, charging" : (state.isPluggedIn ? "Battery, plugged in" : "Battery"))
+            }
+            if widgets.contains(.keepAwake) {
+                BarButton(height: metrics.totalHeight, help: awake.isOn ? "Keeping the display awake. Click to stop." : "Keep the display awake") {
+                    awake.toggle()
+                } label: {
+                    Image(systemName: awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: size + 1))
+                        .foregroundStyle(awake.isOn ? Color.accentColor : Color.primary)
+                }
+            }
+            if widgets.contains(.clipboard) {
+                BarButton(height: metrics.totalHeight, help: "Clipboard history", action: onClipboard) {
+                    Image(systemName: "list.clipboard").font(.system(size: size + 1))
+                }
+            }
+        }
+    }
+
+    private func media(_ symbol: String, _ key: MediaKeys.Key, _ help: String) -> some View {
+        BarButton(height: metrics.totalHeight, help: help) { MediaKeys.press(key) } label: {
+            Image(systemName: symbol).font(.system(size: metrics.fontSize))
+        }
     }
 }
 

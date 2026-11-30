@@ -13,6 +13,8 @@ export TRIBAR_TEST_DUMP="$OUT/state.json"
 UPDATE_DIR="$OUT/update"
 mkdir -p "$UPDATE_DIR"
 export TRIBAR_UPDATE_FEED="file://$UPDATE_DIR/feed.json"
+# The hosted Macs have no notch, so the notch panel is tested against a pretend one.
+export TRIBAR_FAKE_NOTCH=1
 
 shot() { screencapture -x "$OUT/$1.png" 2>/dev/null || true; }
 dump() {
@@ -145,6 +147,90 @@ shot 08h-agenda-open
 cmd agenda-toggle
 sleep 1
 dump 08i-agenda-closed
+
+# A short bar keeps its text readable and puts the date beside the time.
+cmd set taskbarHeight=28
+sleep 2
+dump 08j-taskbar-short
+shot 08j-taskbar-short
+cmd set taskbarHeight=46
+sleep 1
+
+# Start menu: opens above the button, typing searches, Return launches.
+cmd start-toggle
+sleep 3.5
+dump 08k-start-open
+shot 08k-start-open
+"$BIN" --keys "c a l c sleep:1.2"
+shot 08k-start-search
+"$BIN" --keys "return"
+sleep 2.5
+dump 08l-start-launched
+# Its keyboard shortcut works from anywhere.
+"$BIN" --keys "ctrl+ esc ctrl-"
+sleep 1.5
+dump 08m-start-hotkey
+cmd start-toggle
+sleep 0.5
+
+# Clipboard history records copies and lists them.
+printf 'tribar clipboard first' | pbcopy
+sleep 1.5
+printf 'tribar clipboard second' | pbcopy
+sleep 1.5
+cmd clipboard-toggle
+sleep 1.5
+dump 08n-clipboard-open
+shot 08n-clipboard-open
+cmd clipboard-toggle
+
+# Widgets and Keep Awake.
+cmd widget-on cpu
+cmd keep-awake 1
+sleep 3
+dump 08o-widgets
+shot 08o-widgets
+cmd keep-awake 0
+cmd widget-off cpu
+
+# World clocks in the clock popup.
+cmd world-clock "Asia/Tokyo,Europe/London"
+cmd agenda-toggle
+sleep 2
+shot 08p-world-clocks
+cmd agenda-toggle
+cmd world-clock ""
+
+# Searching in the switcher: S, then type, then Return.
+cmd taskbar-activate tribar-zeta
+sleep 1.5
+"$BIN" --keys "opt+ tab sleep:1.2 s sleep:0.4 opt- sleep:0.6 c a l c sleep:3.0 return" &
+KEYS_PID=$!
+sleep 4.2
+dump 08q-switcher-search
+shot 08q-switcher-search
+wait "$KEYS_PID"
+sleep 1.5
+dump 08r-switcher-search-done
+
+# Show Desktop slides the windows aside and back.
+cmd show-desktop
+sleep 2.5
+shot 08s-show-desktop
+cmd show-desktop
+sleep 2.5
+shot 08t-desktop-restored
+
+# The notch panel, with a parked file.
+cmd shelf-add /tmp/tribar-alpha.txt
+cmd notch-open
+sleep 1.5
+dump 08u-notch-open
+shot 08u-notch-open
+cmd notch-close
+cmd shelf-clear
+sleep 0.5
+dump 08v-notch-closed
 
 # Menu bar: two stand-in apps with an icon each, started after Tribar.
 make_fixture() {

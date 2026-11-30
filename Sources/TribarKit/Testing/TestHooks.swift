@@ -47,6 +47,19 @@ final class TestHooks: NSObject {
         case "update-skip": UpdateController.shared.skipThisVersion()
         case "whats-new": UpdateController.shared.showWhatsNew()
         case "agenda-toggle": app.taskbar?.toggleAgenda()
+        case "start-toggle": app.taskbar?.toggleStartMenu()
+        case "clipboard-toggle": app.taskbar?.toggleClipboard()
+        case "show-desktop": app.taskbar?.toggleShowDesktop()
+        case "switcher-search": app.switcher?.beginSearch()
+        case "switcher-query": app.switcher?.setQuery(argument)
+        case "notch-open": app.notch?.setPinnedOpen(true)
+        case "notch-close": app.notch?.setPinnedOpen(false)
+        case "shelf-add": FileShelf.shared.add([argument])
+        case "shelf-clear": FileShelf.shared.clear()
+        case "widget-on": if let widget = TaskbarWidget(rawValue: argument) { Settings.shared.setWidget(widget, on: true) }
+        case "widget-off": if let widget = TaskbarWidget(rawValue: argument) { Settings.shared.setWidget(widget, on: false) }
+        case "world-clock": Settings.shared.worldClocks = argument.isEmpty ? [] : argument.split(separator: ",").map(String.init)
+        case "keep-awake": KeepAwake.shared.set(argument == "1")
         case "tray-click": app.taskbar?.clickTray()
         case "switcher-begin-app": app.switcher?.begin(watchModifier: false, currentAppOnly: true)
         case "set":
@@ -82,6 +95,11 @@ final class TestHooks: NSObject {
         case "taskbarShowsClock": settings.taskbarShowsClock = flag
         case "taskbarGroupsByApp": settings.taskbarGroupsByApp = flag
         case "clock24Hour": settings.clock24Hour = flag
+        case "taskbarTextSize": settings.taskbarTextSize = Double(value) ?? 12
+        case "taskbarShowsShowDesktop": settings.taskbarShowsShowDesktop = flag
+        case "startEnabled": settings.startEnabled = flag
+        case "startIcon": settings.startIcon = StartIcon(rawValue: value) ?? .apple
+        case "notchEnabled": settings.notchEnabled = flag
         default: break
         }
     }
@@ -126,6 +144,13 @@ final class TestHooks: NSObject {
                  "focused": bar.focused ?? "", "pins": bar.pins, "buttons": bar.buttons, "rows": bar.rows,
                  "style": bar.style, "trayCount": bar.trayCount ?? -1]
             }
+            state["start"] = ["open": taskbar.isStartMenuOpen, "apps": AppCatalog.shared.apps.count,
+                              "top": StartLogic.ordered(AppCatalog.shared.apps, query: "").suffix(3).map(\.name)]
+            state["clipboard"] = ["open": taskbar.isClipboardOpen, "running": ClipboardHistory.shared.isRunning,
+                                  "entries": ClipboardHistory.shared.entries.map(\.preview)]
+            state["widgets"] = ["battery": BatteryMonitor.shared.state.map { "\($0.percent)%" } ?? "none",
+                                "cpu": CPUMonitor.shared.percent, "keepAwake": KeepAwake.shared.isOn,
+                                "enabled": Settings.shared.taskbarWidgets]
             state["agenda"] = ["visible": taskbar.isAgendaOpen,
                                "events": AgendaStore.shared.eventAccess.rawValue,
                                "tasks": AgendaStore.shared.taskAccess.rawValue]
@@ -134,6 +159,9 @@ final class TestHooks: NSObject {
         if let menuBar = app.menuBar {
             state["menubar"] = menuBar.state
         }
+        if let notch = app.notch { state["notch"] = notch.state }
+        state["hotkeys"] = ["start": GlobalKeys.shared.isRegistered("start-menu"),
+                            "clipboard": GlobalKeys.shared.isRegistered("clipboard-history")]
         state["thumbnails"] = Thumbnailer.shared.images.count
         state["update"] = UpdateController.shared.state
         state["pid"] = Int(getpid())

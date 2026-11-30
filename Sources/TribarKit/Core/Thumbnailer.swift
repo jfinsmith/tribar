@@ -72,6 +72,8 @@ public final class IconCache: ObservableObject {
     public enum Source: Hashable {
         case pid(Int32)
         case bundleID(String)
+        /// The app or file at this path.
+        case path(String)
     }
 
     /// Bumped whenever an icon becomes available, so views redraw.
@@ -112,6 +114,8 @@ public final class IconCache: ObservableObject {
             } else {
                 icon = app?.icon ?? NSWorkspace.shared.icon(for: .application)
             }
+        case .path(let path):
+            icon = NSWorkspace.shared.icon(forFile: path)
         case .bundleID(let bundleID):
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                 icon = NSWorkspace.shared.icon(forFile: url.path)

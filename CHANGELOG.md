@@ -1,5 +1,29 @@
 # Tribar release notes
 
+## 0.3.0
+
+### Start menu
+
+- A Start button at the left of the taskbar opens a list of your apps, most used at the bottom next to the button.
+- Start typing to search. Return opens the highlighted app; the arrow keys move the highlight.
+- Control-Escape opens it from anywhere. Change the shortcut or the icon in Settings › Taskbar.
+
+### Taskbar
+
+- Text size is now its own setting and no longer shrinks with the bar. The bar can be as short as 26 points; a short bar tightens its spacing and puts the date beside the time.
+- Show Desktop button next to the clock: click to slide every window aside, click again to bring them back.
+- New optional widgets next to the clock: media controls, battery, keep awake, processor load, and clipboard history.
+- Clipboard history remembers recent text you copy. Open it from the taskbar or with Control-Option-V; choosing an entry pastes it. It is kept in memory only, and text that password managers mark as private is skipped.
+- World clocks in the clock popup. Add them in Settings › Taskbar.
+
+### Window switcher
+
+- Press S or / with the switcher open and type to search your windows. Return switches, Esc cancels.
+
+### Notch
+
+- On a MacBook with a notch, rest the pointer on the notch or drag files up to it for a panel with media controls, the date and next event, the battery, and a shelf to park files on.
+
 ## 0.2.0
 
 ### Taskbar

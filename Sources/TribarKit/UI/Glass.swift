@@ -53,6 +53,7 @@ struct AppIcon: View {
 
     init(pid: Int32) { source = .pid(pid) }
     init(bundleID: String) { source = .bundleID(bundleID) }
+    init(path: String) { source = .path(path) }
 
     var body: some View {
         if let image = cache.image(source) {

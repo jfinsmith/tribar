@@ -47,6 +47,7 @@ public enum PrivateAPI {
             "focus": psnForPIDFn != nil && setFrontFn != nil && postEventFn != nil,
             "symbolicHotKeys": symbolicHotKeyFn != nil,
             "remoteElements": remoteTokenFn != nil,
+            "showDesktop": dockNotificationFn != nil,
         ]
     }
 
@@ -119,6 +120,28 @@ public enum PrivateAPI {
             return true
         }
         return ok
+    }
+
+    private typealias DockNotificationFn = @convention(c) (UnsafeRawPointer, Int32) -> Void
+    private static let dockNotificationFn = symbol("CoreDockSendNotification", as: DockNotificationFn.self)
+
+    /// Toggles the system's Show Desktop: windows slide to the screen edges, and back again
+    /// on the next call. Falls back to the Mission Control helper when the direct call is gone.
+    @discardableResult
+    public static func toggleShowDesktop() -> Bool {
+        if let fn = dockNotificationFn {
+            let name = "com.apple.showdesktop.awake" as CFString
+            withExtendedLifetime(name) {
+                fn(UnsafeRawPointer(Unmanaged.passUnretained(name).toOpaque()), 0)
+            }
+            return true
+        }
+        let helper = "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control"
+        guard FileManager.default.isExecutableFile(atPath: helper) else { return false }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: helper)
+        process.arguments = ["1"]
+        return (try? process.run()) != nil
     }
 
     /// Turns a system keyboard shortcut on or off (1 and 2 are Cmd-Tab and Cmd-Shift-Tab).

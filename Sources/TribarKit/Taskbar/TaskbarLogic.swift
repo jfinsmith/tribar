@@ -42,6 +42,11 @@ public struct TaskbarAppearance: Equatable {
     public var showsClock = true
     public var clockShowsDate = true
     public var clock24Hour = false
+    public var fontSize: CGFloat = TaskbarMetrics.defaultFontSize
+    public var showsStart = true
+    public var startIcon: StartIcon = .apple
+    public var showsShowDesktop = true
+    public var widgets: Set<TaskbarWidget> = []
 
     public init() {}
 
@@ -50,7 +55,9 @@ public struct TaskbarAppearance: Equatable {
     public var cornerRadius: CGFloat { style == .floating ? min(20, (height * 0.36).rounded()) : 0 }
 }
 
-/// Sizes that follow the bar's height, so one slider scales everything together.
+/// Sizes for everything on the bar. Text size is the user's own choice and never follows the
+/// height; a short bar gives up padding, and puts the date beside the time, before it gives
+/// up legibility.
 public struct TaskbarMetrics: Equatable {
     public var rows: Int
     public var rowHeight: CGFloat
@@ -61,21 +68,30 @@ public struct TaskbarMetrics: Equatable {
     public var buttonHeight: CGFloat
     public var labelledWidth: CGFloat
     public var minButtonWidth: CGFloat
+    /// True when the bar is too short for the date to sit under the time.
+    public var clockOnOneLine: Bool
 
     public static let rowGap: CGFloat = 2
+    public static let defaultFontSize: CGFloat = 12
 
-    public init(height: CGFloat, rows: Int, showsLabels: Bool) {
+    public init(height: CGFloat, rows: Int, showsLabels: Bool, fontSize: CGFloat = TaskbarMetrics.defaultFontSize) {
         let rows = max(1, min(rows, 2))
         self.rows = rows
+        self.fontSize = fontSize
+        // A row is never shorter than its text needs.
+        let minimumRow = (fontSize * 1.5).rounded() + 6
         // Two rows are each a little shorter than one, so the bar does not double in size.
-        rowHeight = rows == 1 ? height : max(28, (height * 0.74).rounded())
-        totalHeight = rows == 1 ? height : rowHeight * 2 + Self.rowGap
-        iconSize = (rowHeight * 0.48).rounded()
-        pinIconSize = (min(height, 52) * 0.60).rounded()
-        fontSize = min(max((rowHeight * 0.26).rounded(.toNearestOrEven), 10), 15)
-        buttonHeight = rowHeight - (rows == 1 ? 10 : 4)
-        labelledWidth = (height * 3.8).rounded()
-        minButtonWidth = showsLabels ? max(96, (height * 2.2).rounded()) : buttonHeight + 6
+        rowHeight = rows == 1 ? max(height, minimumRow) : max(minimumRow, (height * 0.74).rounded())
+        totalHeight = rows == 1 ? rowHeight : rowHeight * 2 + Self.rowGap
+        // Padding around a button shrinks on a short bar: 10 points at full size, 4 when tight.
+        let padding: CGFloat = rows == 2 ? 4 : (rowHeight >= 44 ? 10 : (rowHeight >= 36 ? 8 : 4))
+        buttonHeight = rowHeight - padding
+        iconSize = min(buttonHeight - 6, max(16, (rowHeight * 0.48).rounded()))
+        pinIconSize = min(totalHeight - 10, (min(totalHeight, 52) * 0.60).rounded())
+        // Wide enough for a useful amount of title at this text size.
+        labelledWidth = max(150, (fontSize * 14.5).rounded())
+        minButtonWidth = showsLabels ? max(96, (fontSize * 8.5).rounded()) : buttonHeight + 6
+        clockOnOneLine = totalHeight < (fontSize * 2.6).rounded() + 8
     }
 }
 

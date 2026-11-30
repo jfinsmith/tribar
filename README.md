@@ -43,6 +43,7 @@ right-clicking the taskbar, or by opening Tribar again from Applications.
 | Arrow keys, pointer | Select a window |
 | Release Option, Return | Switch to the selected window |
 | W / M / Q | Close the window / minimize it / quit its app |
+| S or / | Search: type to narrow the windows, Return to switch |
 | Esc | Cancel |
 
 Settings can replace Command-Tab instead of using Option-Tab, and set the thumbnail size.
@@ -53,6 +54,15 @@ belongs to macOS and no app can hide or move it. **Show window thumbnails** in S
 General turns capturing off altogether; Tribar then shows app icons and the indicator never
 appears.
 
+### Start menu
+
+- The Start button at the left of the taskbar, or Control-Escape, opens a list of your apps
+  with the most used at the bottom, next to the button.
+- Start typing to search. Return opens the highlighted app; the arrow keys move the highlight.
+- Change the icon or the shortcut, or switch it off, in Settings › Taskbar. The default icon
+  is the Apple logo drawn from the system font; if you ship your own build of Tribar, note
+  that Apple does not allow its logo in other people's apps, and pick another icon.
+
 ### Taskbar
 
 - Click a button to bring its window forward. Click the focused window's button to minimize it.
@@ -62,9 +72,15 @@ appears.
   today. The first time, allow Calendar and Reminders in the popup. Tick a task to mark it done.
 - The **tray** button next to the clock shows how many menu bar icons are hidden and opens
   the same list as the count button.
-- **Look** (Settings › Taskbar): edge to edge or floating, any height from 32 to 68, a colour
-  wash, buttons on the left or in the centre, titles on or off, and a second row that
-  appears when the buttons no longer fit.
+- **Show Desktop** (left of the clock) slides every window aside; click again to bring them back.
+- **Widgets** next to the clock, each with its own switch: media controls, battery, keep
+  awake, processor load and clipboard history. Control-Option-V opens the clipboard history
+  from anywhere; choosing an entry pastes it. Copies are kept in memory only, and text that
+  password managers mark as private is skipped.
+- **World clocks** show in the clock popup once you add them in Settings › Taskbar.
+- **Look** (Settings › Taskbar): edge to edge or floating, any height from 26 to 68, text
+  size on its own slider, a colour wash, buttons on the left or in the centre, titles on or
+  off, and a second row that appears when the buttons no longer fit.
 - **One button per app** groups an app's windows; each click steps to its next window.
 - **Hide the Dock** hides the real Dock while the taskbar is on. The Dock comes back exactly
   as it was when you turn this off or quit Tribar.
@@ -82,6 +98,13 @@ How icons are hidden depends on the macOS version, because macOS 27 changed the 
   icons to the left of the thin divider line, then choose **Hide Icons**. Tribar remembers
   where the divider sits. A newly installed app's icon appears at the far left, so it starts
   hidden.
+
+### Notch panel
+
+On a MacBook with a notch, rest the pointer on the notch, or drag files up to it. A panel
+drops down with media controls, the date and your next event, the battery, and a shelf:
+drop files on it to park them, drag them out later, double-click to open. Switch it off in
+Settings › General.
 
 ### Updates
 

@@ -12,6 +12,21 @@ public enum SwitcherLogic {
             .sorted { $0.focusStamp > $1.focusStamp }
     }
 
+    /// Narrows the windows to those whose app or title contains every word of the query.
+    /// Windows whose app name starts with the query come first; otherwise the order is kept.
+    public static func search(_ windows: [WindowInfo], query: String) -> [WindowInfo] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return windows }
+        let matches = windows.filter { window in
+            let haystack = (window.appName + " " + window.title).lowercased()
+            return words.allSatisfy(haystack.contains)
+        }
+        let first = words[0]
+        let leading = matches.filter { $0.appName.lowercased().hasPrefix(first) }
+        let rest = matches.filter { !$0.appName.lowercased().hasPrefix(first) }
+        return leading + rest
+    }
+
     /// Where the selection starts: the previous window going forward, the oldest going back.
     public static func initialSelection(count: Int, reverse: Bool) -> Int {
         guard count > 1 else { return 0 }
