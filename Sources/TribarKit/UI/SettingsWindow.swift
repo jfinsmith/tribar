@@ -199,13 +199,15 @@ private struct TaskbarPane: View {
                 Note("Opens a list of your apps, most used at the bottom next to the button. Start typing to search; Return opens the highlighted app.")
             }
             Section("Next to the clock") {
+                Toggle("Clock", isOn: $settings.taskbarShowsClock)
                 Toggle("Show Desktop button", isOn: $settings.taskbarShowsShowDesktop)
+                Toggle("Hidden menu bar icons count (the ^ number)", isOn: $settings.taskbarShowsTray)
                 ForEach(TaskbarWidget.allCases) { widget in
                     Toggle(widget.label, isOn: Binding(get: { settings.isWidgetOn(widget) },
                                                        set: { settings.setWidget(widget, on: $0) }))
                     Note(widget.note)
                 }
-                Note("Control-Option-V opens the clipboard history from anywhere. Choosing an entry pastes it into the app in front.")
+                Note("Control-Option-V opens the clipboard history from anywhere. Choosing an entry pastes it into the app in front. You can also right-click any of these on the taskbar and choose Hide from Taskbar.")
             }
             Section("World clocks") {
                 ForEach(settings.worldClocks, id: \.self) { identifier in
@@ -233,8 +235,6 @@ private struct TaskbarPane: View {
                 Toggle("Pinned apps", isOn: $settings.taskbarShowsPins)
                 Toggle("One button per app instead of per window", isOn: $settings.taskbarGroupsByApp)
                 Toggle("Windows from all Spaces", isOn: $settings.taskbarAllSpaces)
-                Toggle("Hidden menu bar icons (tray)", isOn: $settings.taskbarShowsTray)
-                Toggle("Clock", isOn: $settings.taskbarShowsClock)
                 Toggle("Date under the clock", isOn: $settings.clockShowsDate).disabled(!settings.taskbarShowsClock)
                 Toggle("24-hour time", isOn: $settings.clock24Hour).disabled(!settings.taskbarShowsClock)
             }

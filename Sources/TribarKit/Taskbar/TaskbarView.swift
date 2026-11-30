@@ -32,6 +32,8 @@ final class TaskbarModel: ObservableObject {
     var onStartClick: ((CGRect) -> Void)?
     var onClipboardClick: ((CGRect) -> Void)?
     var onShowDesktop: (() -> Void)?
+    /// Removes one of the bar's optional parts, named by its settings key.
+    var onHidePart: ((String) -> Void)?
     var onOpenSettings: (() -> Void)?
     var onQuitTribar: (() -> Void)?
     var isPinned: ((String) -> Bool)?
@@ -58,17 +60,18 @@ struct TaskbarView: View {
     var body: some View {
         let appearance = model.appearance
         let metrics = model.metrics
-        HStack(spacing: 6) {
+        HStack(spacing: 3) {
             if appearance.showsStart {
                 BarButton(height: metrics.totalHeight, help: "Start") { model.onStartClick?(model.startFrame) } label: {
                     StartIconView(icon: appearance.startIcon, size: min(metrics.totalHeight - 12, 26))
-                        .frame(width: min(metrics.totalHeight - 6, 32))
+                        .frame(width: min(metrics.totalHeight - 10, 26))
                 }
                 .background(frameReader { model.startFrame = $0 })
+                .contextMenu { hideMenu("start") }
             }
             if appearance.alignment == .center { Spacer(minLength: 0) }
             if appearance.showsPins, !model.pins.isEmpty {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     ForEach(model.pins) { pin in
                         PinButton(pin: pin, metrics: metrics) { model.onLaunchPin?(pin) }
                             .contextMenu {
@@ -100,24 +103,29 @@ struct TaskbarView: View {
                 }
             }
             Spacer(minLength: 4)
-            WidgetsView(widgets: appearance.widgets, metrics: metrics) { model.onClipboardClick?(model.clipboardFrame) }
+            WidgetsView(widgets: appearance.widgets, metrics: metrics, onHide: { model.onHidePart?($0.rawValue) }) {
+                model.onClipboardClick?(model.clipboardFrame)
+            }
                 .background(frameReader { model.clipboardFrame = $0 })
             if let count = model.trayCount, appearance.showsTray {
                 TrayButton(count: count, metrics: metrics) { model.onTrayClick?(model.trayFrame) }
                     .background(frameReader { model.trayFrame = $0 })
+                    .contextMenu { hideMenu("tray") }
             }
             if appearance.showsShowDesktop {
                 BarButton(height: metrics.totalHeight, help: "Show the desktop") { model.onShowDesktop?() } label: {
                     Image(systemName: "macwindow.on.rectangle").font(.system(size: metrics.fontSize + 1))
-                        .frame(width: metrics.fontSize + 12)
+                        .frame(width: metrics.fontSize + 8)
                 }
+                .contextMenu { hideMenu("showDesktop") }
             }
             if appearance.showsClock {
                 ClockButton(appearance: appearance, metrics: metrics) { model.onClockClick?(model.clockFrame) }
                     .background(frameReader { model.clockFrame = $0 })
+                    .contextMenu { hideMenu("clock") }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .frame(height: metrics.totalHeight)
         .background(tint)
@@ -142,6 +150,13 @@ struct TaskbarView: View {
         case .light: return .light
         case .none, .accent: return systemScheme
         }
+    }
+
+    /// The right-click menu on an optional part of the bar.
+    @ViewBuilder
+    private func hideMenu(_ part: String) -> some View {
+        Button("Hide from Taskbar") { model.onHidePart?(part) }
+        Button("Taskbar Settings…") { model.onOpenSettings?() }
     }
 
     /// Reports a view's frame in the bar's coordinates, now and whenever it changes.
@@ -211,7 +226,7 @@ struct BarButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
                 .frame(height: max(20, height - 8))
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
@@ -236,7 +251,7 @@ private struct PinButton: View {
                 .overlay(alignment: .topTrailing) {
                     if let badge = pin.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
                 }
-                .frame(width: metrics.pinIconSize + 12, height: metrics.totalHeight - 4)
+                .frame(width: metrics.pinIconSize + 7, height: metrics.totalHeight - 4)
                 .overlay(alignment: .bottom) {
                     Circle()
                         .fill(Color.primary.opacity(pin.isRunning ? 0.7 : 0))
@@ -315,11 +330,11 @@ private struct TrayButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 3) {
+            HStack(spacing: 2) {
                 Image(systemName: "chevron.up").font(.system(size: metrics.fontSize - 2, weight: .semibold))
                 Text("\(count)").font(.system(size: metrics.fontSize, weight: .medium)).monospacedDigit()
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 4)
             .frame(height: min(metrics.totalHeight - 10, 36))
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
@@ -350,7 +365,7 @@ private struct ClockButton: View {
                         time
                     } else if metrics.clockOnOneLine {
                         // A short bar has no room for two lines, so the date moves beside the time.
-                        HStack(spacing: 7) {
+                        HStack(spacing: 5) {
                             date
                             time
                         }
@@ -363,7 +378,7 @@ private struct ClockButton: View {
                 }
                 .monospacedDigit()
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 5)
             .frame(height: max(20, metrics.totalHeight - 8))
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(hovering ? 0.12 : 0)))
@@ -379,6 +394,7 @@ private struct ClockButton: View {
 private struct WidgetsView: View {
     let widgets: Set<TaskbarWidget>
     let metrics: TaskbarMetrics
+    let onHide: (TaskbarWidget) -> Void
     let onClipboard: () -> Void
     @ObservedObject private var battery = BatteryMonitor.shared
     @ObservedObject private var cpu = CPUMonitor.shared
@@ -386,30 +402,33 @@ private struct WidgetsView: View {
 
     var body: some View {
         let size = metrics.fontSize
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             if widgets.contains(.media) {
                 HStack(spacing: 0) {
                     media("backward.fill", .previous, "Previous track")
                     media("playpause.fill", .playPause, "Play or pause")
                     media("forward.fill", .next, "Next track")
                 }
+                .contextMenu { hide(.media) }
             }
             if widgets.contains(.cpu) {
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Image(systemName: "cpu").font(.system(size: size))
                     Text("\(cpu.percent)%").font(.system(size: size, weight: .medium)).monospacedDigit()
-                        .frame(minWidth: size * 2.3, alignment: .trailing)
+                        .frame(minWidth: size * 1.9, alignment: .leading)
                 }
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
+                .contextMenu { hide(.cpu) }
                 .help("Processor load")
             }
             if widgets.contains(.battery), let state = battery.state {
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Text("\(state.percent)%").font(.system(size: size, weight: .medium)).monospacedDigit()
                     Image(systemName: state.symbol).font(.system(size: size + 3))
                         .foregroundStyle(state.isLow ? Color.red : Color.primary)
                 }
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
+                .contextMenu { hide(.battery) }
                 .help(state.isCharging ? "Battery, charging" : (state.isPluggedIn ? "Battery, plugged in" : "Battery"))
             }
             if widgets.contains(.keepAwake) {
@@ -419,13 +438,19 @@ private struct WidgetsView: View {
                     Image(systemName: awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: size + 1))
                         .foregroundStyle(awake.isOn ? Color.accentColor : Color.primary)
                 }
+                .contextMenu { hide(.keepAwake) }
             }
             if widgets.contains(.clipboard) {
                 BarButton(height: metrics.totalHeight, help: "Clipboard history", action: onClipboard) {
                     Image(systemName: "list.clipboard").font(.system(size: size + 1))
                 }
+                .contextMenu { hide(.clipboard) }
             }
         }
+    }
+
+    private func hide(_ widget: TaskbarWidget) -> some View {
+        Button("Hide from Taskbar") { onHide(widget) }
     }
 
     private func media(_ symbol: String, _ key: MediaKeys.Key, _ help: String) -> some View {
