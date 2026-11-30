@@ -103,6 +103,7 @@ sleep 1.5
 dump 08b-switcher-closed
 
 # Taskbar appearance: floating style and a taller bar.
+cmd set taskbarSecondRow=0
 cmd set taskbarStyle=floating
 cmd set taskbarHeight=60
 sleep 2
@@ -119,6 +120,7 @@ cmd set taskbarHeight=46
 cmd set taskbarTint=none
 cmd set taskbarAlignment=leading
 cmd set taskbarShowsLabels=1
+cmd set taskbarSecondRow=1
 
 # More windows than fit in one row: the bar grows to two.
 for name in gamma delta epsilon zeta; do echo "$name" > "/tmp/tribar-$name.txt"; done
@@ -149,11 +151,13 @@ sleep 1
 dump 08i-agenda-closed
 
 # A short bar keeps its text readable and puts the date beside the time.
+cmd set taskbarSecondRow=0
 cmd set taskbarHeight=28
 sleep 2
 dump 08j-taskbar-short
 shot 08j-taskbar-short
 cmd set taskbarHeight=46
+cmd set taskbarSecondRow=1
 sleep 1
 
 # Start menu: opens above the button, typing searches, Return launches.

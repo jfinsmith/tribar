@@ -100,6 +100,14 @@ private struct StartRow: View {
 struct StartIconView: View {
     let icon: StartIcon
     let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    /// Polished silver on a dark bar; a darker steel on a light bar so it does not wash out.
+    private var metal: [Gradient.Stop] {
+        let shades: [Double] = scheme == .dark ? [0.98, 0.80, 0.55, 0.88, 0.68] : [0.62, 0.42, 0.20, 0.50, 0.30]
+        let locations: [Double] = [0.0, 0.38, 0.55, 0.78, 1.0]
+        return zip(shades, locations).map { Gradient.Stop(color: Color(white: $0), location: $1) }
+    }
 
     var body: some View {
         switch icon {
@@ -107,14 +115,8 @@ struct StartIconView: View {
             // The glyph comes from the system font; the brushed-metal look is a gradient over it.
             Text("\u{F8FF}")
                 .font(.system(size: size * 1.02))
-                .foregroundStyle(LinearGradient(stops: [
-                    .init(color: Color(white: 0.98), location: 0.0),
-                    .init(color: Color(white: 0.78), location: 0.38),
-                    .init(color: Color(white: 0.52), location: 0.55),
-                    .init(color: Color(white: 0.86), location: 0.78),
-                    .init(color: Color(white: 0.66), location: 1.0),
-                ], startPoint: .top, endPoint: .bottom))
-                .shadow(color: .black.opacity(0.45), radius: 0.6, y: 0.6)
+                .foregroundStyle(LinearGradient(stops: metal, startPoint: .top, endPoint: .bottom))
+                .shadow(color: scheme == .dark ? .black.opacity(0.5) : .white.opacity(0.7), radius: 0.5, y: 0.7)
                 .offset(y: -size * 0.04)
         case .grid:
             Image(systemName: "square.grid.2x2.fill").font(.system(size: size * 0.78))

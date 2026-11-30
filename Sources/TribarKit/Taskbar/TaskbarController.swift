@@ -318,8 +318,11 @@ public final class TaskbarController {
             let rowCount = TaskbarLogic.rowCount(buttonCount: buttons.count, availableWidth: width - fixed,
                                                  minButtonWidth: single.minButtonWidth, spacing: 4,
                                                  allowSecondRow: settings.taskbarSecondRow)
-            let metrics = TaskbarMetrics(height: appearance.height, rows: rowCount, showsLabels: appearance.showsLabels,
+            let showsLabels = appearance.showsLabels && TaskbarLogic.titlesFit(
+                buttonCount: buttons.count, rows: rowCount, availableWidth: width - fixed, spacing: 4, fontSize: font)
+            let metrics = TaskbarMetrics(height: appearance.height, rows: rowCount, showsLabels: showsLabels,
                                          fontSize: appearance.fontSize)
+            if bar.model.showsLabels != showsLabels { bar.model.showsLabels = showsLabels }
             let rows = TaskbarLogic.rows(buttons, count: rowCount)
 
             if bar.model.appearance != appearance {

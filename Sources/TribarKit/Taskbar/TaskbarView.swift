@@ -9,6 +9,8 @@ final class TaskbarModel: ObservableObject {
     @Published var metrics = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
     /// How many menu bar icons are hidden, or nil when the tray button should not show.
     @Published var trayCount: Int?
+    /// Whether window titles are drawn: the user's setting, unless the bar is too crowded for them.
+    @Published var showsLabels = true
 
     /// Button frames in the bar's own coordinates (origin top left), for middle-click hit testing.
     var frames: [String: CGRect] = [:]
@@ -82,7 +84,7 @@ struct TaskbarView: View {
                 ForEach(Array(model.rows.enumerated()), id: \.offset) { _, row in
                     HStack(spacing: 4) {
                         ForEach(row) { button in
-                            WindowButton(button: button, metrics: metrics, showsLabel: appearance.showsLabels) {
+                            WindowButton(button: button, metrics: metrics, showsLabel: model.showsLabels) {
                                 model.onActivate?(button)
                             }
                             .background(GeometryReader { proxy in

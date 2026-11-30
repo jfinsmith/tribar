@@ -90,7 +90,7 @@ public struct TaskbarMetrics: Equatable {
         pinIconSize = min(totalHeight - 10, (min(totalHeight, 52) * 0.60).rounded())
         // Wide enough for a useful amount of title at this text size.
         labelledWidth = max(150, (fontSize * 14.5).rounded())
-        minButtonWidth = showsLabels ? max(96, (fontSize * 8.5).rounded()) : buttonHeight + 6
+        minButtonWidth = showsLabels ? max(80, (fontSize * 7).rounded()) : buttonHeight + 6
         clockOnOneLine = totalHeight < (fontSize * 2.6).rounded() + 8
     }
 }
@@ -140,6 +140,16 @@ public enum TaskbarLogic {
         guard allowSecondRow, buttonCount > 1, availableWidth > 0 else { return 1 }
         let capacity = Int((availableWidth + spacing) / (minButtonWidth + spacing))
         return buttonCount > max(capacity, 1) ? 2 : 1
+    }
+
+    /// Whether titles still fit: once a button would be narrower than a few letters, the bar
+    /// shows icons alone rather than an icon and an ellipsis.
+    public static func titlesFit(buttonCount: Int, rows: Int, availableWidth: CGFloat, spacing: CGFloat,
+                                 fontSize: CGFloat) -> Bool {
+        guard buttonCount > 0 else { return true }
+        let perRow = CGFloat(Int((Double(buttonCount) / Double(max(rows, 1))).rounded(.up)))
+        let width = (availableWidth - spacing * (perRow - 1)) / perRow
+        return width >= fontSize * 6
     }
 
     /// Splits buttons across rows, top row first, keeping their order.

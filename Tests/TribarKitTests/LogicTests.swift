@@ -390,6 +390,12 @@ final class TaskbarLayoutTests: XCTestCase {
     }
 
     func testSecondRowAppearsOnlyWhenButtonsDoNotFit() {
+        // Titles are dropped once a button would be narrower than about six letters.
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 4, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 400, spacing: 4, fontSize: 12))
+        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 180, spacing: 4, fontSize: 12))
+        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 0, rows: 1, availableWidth: 0, spacing: 4, fontSize: 12))
         // 600 points fit five 116-point buttons with 4-point gaps.
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 5, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 6, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 2)
@@ -451,7 +457,7 @@ final class TaskbarLayoutTests: XCTestCase {
         XCTAssertEqual(two.totalHeight, two.rowHeight * 2 + TaskbarMetrics.rowGap)
         XCTAssertEqual(TaskbarMetrics(height: 46, rows: 9, showsLabels: true).rows, 2)
         // Icon-only buttons are roughly square and much narrower than labelled ones.
-        XCTAssertLessThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: false).minButtonWidth, one.minButtonWidth / 2 + 1)
+        XCTAssertLessThan(TaskbarMetrics(height: 46, rows: 1, showsLabels: false).minButtonWidth, one.minButtonWidth * 0.6)
     }
 
     func testFloatingStyleHasInsetAndRoundCorners() {

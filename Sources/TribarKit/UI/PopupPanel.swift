@@ -7,6 +7,7 @@ final class PopupPanel {
     private var panel: OverlayPanel?
     private var host: NSView?
     private var monitor: Any?
+    private var resizeObserver: NSObjectProtocol?
     private var place: ((NSSize) -> NSPoint)?
     var onClose: (() -> Void)?
 
@@ -21,6 +22,12 @@ final class PopupPanel {
             panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle]
             panel.hasShadow = true
             self.panel = panel
+            // The content resizes its window from the top; put it back so the popup stays
+            // attached to the taskbar as lists grow and shrink.
+            resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel,
+                                                                    queue: .main) { [weak self] _ in
+                self?.reposition()
+            }
         }
         let host = FirstMouseHostingView(rootView: content)
         self.host = host
@@ -44,7 +51,8 @@ final class PopupPanel {
     func reposition() {
         guard let panel, let host, let place else { return }
         let size = host.fittingSize
-        panel.setFrame(NSRect(origin: place(size), size: size), display: true)
+        let target = NSRect(origin: place(size), size: size)
+        if panel.frame != target { panel.setFrame(target, display: true) }
     }
 
     func close(notify: Bool = true) {
