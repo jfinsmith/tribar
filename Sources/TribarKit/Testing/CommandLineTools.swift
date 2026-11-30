@@ -47,7 +47,7 @@ public enum CommandLineTools {
     private static func postKeys(_ script: String) -> Int32 {
         let keys: [String: CGKeyCode] = [
             "tab": 48, "esc": 53, "return": 36, "space": 49, "left": 123, "right": 124, "down": 125, "up": 126,
-            "w": 13, "m": 46, "q": 12,
+            "w": 13, "m": 46, "q": 12, "grave": 50,
         ]
         let modifiers: [String: (CGKeyCode, CGEventFlags)] = [
             "opt": (58, .maskAlternate), "cmd": (55, .maskCommand), "shift": (56, .maskShift),

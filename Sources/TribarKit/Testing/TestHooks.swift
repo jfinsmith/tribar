@@ -46,6 +46,9 @@ final class TestHooks: NSObject {
         case "update-install": UpdateController.shared.install()
         case "update-skip": UpdateController.shared.skipThisVersion()
         case "whats-new": UpdateController.shared.showWhatsNew()
+        case "agenda-toggle": app.taskbar?.toggleAgenda()
+        case "tray-click": app.taskbar?.clickTray()
+        case "switcher-begin-app": app.switcher?.begin(watchModifier: false, currentAppOnly: true)
         case "set":
             let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
             if parts.count == 2 { apply(setting: parts[0], value: parts[1]) }
@@ -66,6 +69,19 @@ final class TestHooks: NSObject {
         case "taskbarAllSpaces": settings.taskbarAllSpaces = flag
         case "switcherAllSpaces": settings.switcherAllSpaces = flag
         case "switcherShortcut": settings.switcherShortcut = SwitcherShortcut(rawValue: value) ?? .optionTab
+        case "switcherSize": settings.switcherSize = SwitcherSize(rawValue: value) ?? .medium
+        case "useThumbnails": settings.useThumbnails = flag
+        case "taskbarStyle": settings.taskbarStyle = TaskbarStyle(rawValue: value) ?? .bar
+        case "taskbarHeight": settings.taskbarHeight = Double(value) ?? 46
+        case "taskbarSecondRow": settings.taskbarSecondRow = flag
+        case "taskbarShowsLabels": settings.taskbarShowsLabels = flag
+        case "taskbarAlignment": settings.taskbarAlignment = TaskbarAlignment(rawValue: value) ?? .leading
+        case "taskbarTint": settings.taskbarTint = TaskbarTint(rawValue: value) ?? .none
+        case "taskbarShowsPins": settings.taskbarShowsPins = flag
+        case "taskbarShowsTray": settings.taskbarShowsTray = flag
+        case "taskbarShowsClock": settings.taskbarShowsClock = flag
+        case "taskbarGroupsByApp": settings.taskbarGroupsByApp = flag
+        case "clock24Hour": settings.clock24Hour = flag
         default: break
         }
     }
@@ -107,8 +123,12 @@ final class TestHooks: NSObject {
         if let taskbar = app.taskbar {
             state["taskbar"] = taskbar.state.map { bar -> [String: Any] in
                 ["frame": rect(bar.frame), "visible": bar.visible, "items": bar.items,
-                 "focused": bar.focused ?? "", "pins": bar.pins]
+                 "focused": bar.focused ?? "", "pins": bar.pins, "buttons": bar.buttons, "rows": bar.rows,
+                 "style": bar.style, "trayCount": bar.trayCount ?? -1]
             }
+            state["agenda"] = ["visible": taskbar.isAgendaOpen,
+                               "events": AgendaStore.shared.eventAccess.rawValue,
+                               "tasks": AgendaStore.shared.taskAccess.rawValue]
             state["badges"] = taskbar.badgeSnapshot.map { "\($0.key)=\($0.value)" }.sorted()
         }
         if let menuBar = app.menuBar {

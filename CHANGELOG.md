@@ -1,5 +1,33 @@
 # Tribar release notes
 
+## 0.2.0
+
+### Taskbar
+
+- Change how the bar looks in Settings › Taskbar: edge to edge or floating, any height from 32 to 68, a colour wash, and buttons on the left or in the centre.
+- The bar grows to a second row when its buttons no longer fit.
+- Click the clock for a popup with a month calendar, today's events and the tasks due today. Tick a task to mark it done.
+- A tray button shows how many menu bar icons are hidden and opens the same list as the count button.
+- Optional: one button per app instead of one per window, icons without titles, 24-hour time, and switches for the pinned apps, tray and clock.
+
+### Window switcher
+
+- The key above Tab switches between the windows of the app in front.
+- Choose small, medium or large thumbnails.
+
+### Menu bar
+
+- On macOS 26 and earlier, Tribar now remembers where its divider sits, so your hidden icons stay hidden after a restart.
+
+### Privacy
+
+- A new switch turns window thumbnails off. Tribar then never captures the screen, so the macOS screen-recording indicator never appears.
+
+### Fixes
+
+- Tribar no longer freezes for a moment when macOS is slow to hand over app icons.
+- A busy app no longer makes its buttons vanish from the taskbar or holds up the others.
+
 ## 0.1.0
 
 The first version of Tribar: three tools in one app.

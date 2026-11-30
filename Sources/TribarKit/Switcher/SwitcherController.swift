@@ -96,9 +96,10 @@ public final class SwitcherController {
             if isActive, !held { commit() }
             return false
         case .keyDown:
-            if keyCode == KeyCode.tab, held, flags.intersection(otherModifiers).isEmpty {
+            if keyCode == KeyCode.tab || keyCode == KeyCode.grave, held, flags.intersection(otherModifiers).isEmpty {
                 let reverse = flags.contains(.maskShift)
-                if isActive { step(reverse ? -1 : 1) } else { begin(reverse: reverse) }
+                // The key above Tab switches between the windows of the app in front.
+                if isActive { step(reverse ? -1 : 1) } else { begin(reverse: reverse, currentAppOnly: keyCode == KeyCode.grave) }
                 return true
             }
             guard isActive else { return false }
@@ -130,15 +131,18 @@ public final class SwitcherController {
 
     /// Starts a switching session. With `watchModifier`, the session also ends when the
     /// shortcut's modifier is found to be up, in case its release event never arrived.
-    public func begin(reverse: Bool = false, watchModifier: Bool = true) {
+    public func begin(reverse: Bool = false, watchModifier: Bool = true, currentAppOnly: Bool = false) {
         guard !isActive else { return }
-        let windows = SwitcherLogic.candidates(from: registry.windows, includeOtherSpaces: settings.switcherAllSpaces)
+        let frontPID = registry.focusedWindowID.flatMap { registry.window($0)?.pid } ?? registry.windows.first?.pid
+        let windows = SwitcherLogic.candidates(from: registry.windows, includeOtherSpaces: settings.switcherAllSpaces,
+                                               onlyPID: currentAppOnly ? frontPID : nil)
         guard !windows.isEmpty else { return }
         isActive = true
         let screen = targetScreen()
         model.windows = windows
         model.selection = SwitcherLogic.initialSelection(count: windows.count, reverse: reverse)
-        model.layout = SwitcherLayout.compute(count: windows.count, screen: screen.visibleFrame.size)
+        model.layout = SwitcherLayout.compute(count: windows.count, screen: screen.visibleFrame.size,
+                                              maxThumbnailWidth: settings.switcherSize.maxThumbnailWidth)
         thumbnails.prune(keeping: Set(registry.windows.map(\.id)))
         thumbnails.refresh(windows.map(\.id))
 
@@ -234,7 +238,8 @@ public final class SwitcherController {
         model.windows = windows
         model.selection = SwitcherLogic.selectionAfterRemoval(model.selection, newCount: windows.count)
         if let screen = panel?.screen ?? NSScreen.main {
-            model.layout = SwitcherLayout.compute(count: windows.count, screen: screen.visibleFrame.size)
+            model.layout = SwitcherLayout.compute(count: windows.count, screen: screen.visibleFrame.size,
+                                                  maxThumbnailWidth: settings.switcherSize.maxThumbnailWidth)
             if isPanelVisible { position(on: screen) }
         }
     }

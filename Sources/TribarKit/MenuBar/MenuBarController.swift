@@ -26,12 +26,18 @@ public final class MenuBarController: NSObject {
     private var tracked: [AllowList.Entry] = []
     private var scanning = false
     private var started = false
+    private var lastReportedCount: Int?
 
     public private(set) var entries: [MenuBarEntry] = []
     public private(set) var hidden: [MenuBarEntry] = []
     /// Divider mode: whether the icons left of the divider are pushed off screen.
     public private(set) var collapsed = false
     public var openSettings: (() -> Void)?
+    /// Called when the number of hidden icons changes.
+    public var onCountChange: ((Int) -> Void)?
+    /// Where the open dropdown hangs from, and whether it opens upwards (from the taskbar tray).
+    private var dropdownAnchor: NSRect?
+    private var dropdownOpensUpward = false
 
     private static let hiddenAppsKey = "menuBarHiddenApps"
     /// System switches mode: the apps the user chose to hide.
@@ -112,6 +118,7 @@ public final class MenuBarController: NSObject {
     public func stop() {
         guard started else { return }
         started = false
+        lastReportedCount = nil
         closeDropdown()
         disarmRehide()
         scanTimer?.invalidate()
@@ -303,6 +310,10 @@ public final class MenuBarController: NSObject {
 
     private func updateCountButton() {
         guard let button = countItem?.button else { return }
+        if lastReportedCount != hidden.count {
+            lastReportedCount = hidden.count
+            onCountChange?(hidden.count)
+        }
         button.image = Self.countImage(hidden.count)
         button.toolTip = hidden.isEmpty ? "Tribar: no hidden icons" : "Tribar: \(hidden.count) hidden icons"
     }
@@ -350,8 +361,19 @@ public final class MenuBarController: NSObject {
         if isDropdownOpen { closeDropdown() } else { openDropdown() }
     }
 
+    /// Opens the list of hidden icons under the count button.
     public func openDropdown() {
-        guard started, let button = countItem?.button, let buttonWindow = button.window else { return }
+        guard let frame = countItem?.button?.window?.frame else { return }
+        openDropdown(anchor: frame, upward: false)
+    }
+
+    /// Opens or closes the list above a frame on screen, such as the taskbar's tray button.
+    public func toggleDropdown(above anchor: NSRect) {
+        if isDropdownOpen { closeDropdown() } else { openDropdown(anchor: anchor, upward: true) }
+    }
+
+    private func openDropdown(anchor: NSRect, upward: Bool) {
+        guard started else { return }
         if panel == nil {
             let panel = OverlayPanel(level: .popUpMenu, allowsKey: true)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -363,7 +385,9 @@ public final class MenuBarController: NSObject {
         }
         model.query = ""
         model.notice = nil
-        sizeDropdown(anchor: buttonWindow.frame)
+        dropdownAnchor = anchor
+        dropdownOpensUpward = upward
+        sizeDropdown()
         panel?.orderFrontRegardless()
         panel?.makeKey()
         scan()
@@ -378,16 +402,17 @@ public final class MenuBarController: NSObject {
         panel?.orderOut(nil)
     }
 
-    private func sizeDropdown(anchor: NSRect? = nil) {
+    private func sizeDropdown() {
         guard let panel, let host = dropdownHost else { return }
-        let anchor = anchor ?? countItem?.button?.window?.frame ?? panel.frame
+        let anchor = dropdownAnchor ?? countItem?.button?.window?.frame ?? panel.frame
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
         var x = anchor.maxX - size.width
         if let screen {
             x = min(max(screen.frame.minX + 8, x), screen.frame.maxX - size.width - 8)
         }
-        panel.setFrame(NSRect(x: x, y: anchor.minY - size.height - 6, width: size.width, height: size.height), display: true)
+        let y = dropdownOpensUpward ? anchor.maxY + 10 : anchor.minY - size.height - 6
+        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
     }
 
     // MARK: Opening a hidden icon

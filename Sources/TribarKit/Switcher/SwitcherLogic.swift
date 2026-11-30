@@ -4,8 +4,10 @@ import CoreGraphics
 /// Pure switcher rules, kept free of AppKit so they can be unit tested.
 public enum SwitcherLogic {
     /// The windows the switcher offers, most recently used first.
-    public static func candidates(from windows: [WindowInfo], includeOtherSpaces: Bool) -> [WindowInfo] {
+    /// With `onlyPID`, only that app's windows are offered.
+    public static func candidates(from windows: [WindowInfo], includeOtherSpaces: Bool, onlyPID: Int32? = nil) -> [WindowInfo] {
         windows
+            .filter { onlyPID == nil || $0.pid == onlyPID }
             .filter { includeOtherSpaces || $0.isOnCurrentSpace || $0.isMinimized }
             .sorted { $0.focusStamp > $1.focusStamp }
     }
@@ -50,12 +52,12 @@ public struct SwitcherLayout: Equatable {
     public static let cellInset: CGFloat = 10
     public static let labelHeight: CGFloat = 30
 
-    public static func compute(count: Int, screen: CGSize) -> SwitcherLayout {
+    public static func compute(count: Int, screen: CGSize, maxThumbnailWidth: CGFloat = 208) -> SwitcherLayout {
         let count = max(count, 1)
         let maxWidth = screen.width * 0.92
         let maxHeight = screen.height * 0.82
         var best = make(count: count, columns: 1, thumbWidth: 96, maxWidth: maxWidth)
-        for thumbWidth in stride(from: CGFloat(208), through: 96, by: -16) {
+        for thumbWidth in stride(from: max(96, maxThumbnailWidth), through: 96, by: -16) {
             let cellWidth = thumbWidth + cellInset * 2
             let fit = Int((maxWidth - padding * 2 + spacing) / (cellWidth + spacing))
             let columns = max(1, min(count, fit))

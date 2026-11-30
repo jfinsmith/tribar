@@ -61,6 +61,7 @@ private func keyTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CG
 
 enum KeyCode {
     static let tab: Int64 = 48
+    static let grave: Int64 = 50
     static let escape: Int64 = 53
     static let returnKey: Int64 = 36
     static let space: Int64 = 49

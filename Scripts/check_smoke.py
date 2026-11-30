@@ -107,6 +107,61 @@ if closed and restored:
     check("W closes the selected window from the switcher", after == before - 1, f"{before} -> {after}")
     check("the switcher closes afterwards", not closed["switcher"]["active"])
 
+same_app = load("08a-switcher-same-app")
+if same_app:
+    textedit = sum(1 for w in same_app["registry"]["windows"] if w["app"] == "TextEdit")
+    check("the key above Tab lists only the front app's windows",
+          same_app["switcher"]["active"] and same_app["switcher"]["count"] == textedit and textedit >= 2,
+          f"switcher offers {same_app['switcher']['count']}, TextEdit has {textedit}")
+
+floating = load("08c-taskbar-floating")
+icons = load("08d-taskbar-icons")
+if floating and s:
+    bar = floating["taskbar"][0]
+    screen = floating["screens"][0]
+    base = s["taskbar"][0]["frame"]
+    check("floating style insets the bar", bar["style"] == "floating" and abs(bar["frame"][0] - 8) < 1
+          and abs(bar["frame"][2] - (screen[2] - 16)) < 1 and abs(bar["frame"][1] - (base[1] + 8)) < 1, str(bar["frame"]))
+    check("the height setting resizes the bar", abs(bar["frame"][3] - 60) < 1, str(bar["frame"]))
+    under = [w for w in floating["registry"]["windows"] if not w["minimized"]
+             and w["frame"][1] + w["frame"][3] > screen[3] - (bar["frame"][1] + bar["frame"][3]) + 1]
+    check("windows stay clear of the taller bar", not under, str(under))
+if icons:
+    check("the bar still lists every window without titles", len(icons["taskbar"][0]["items"]) >= 2, str(icons["taskbar"][0]))
+
+grouped = load("08e-taskbar-grouped")
+if grouped:
+    bar = grouped["taskbar"][0]
+    check("grouping shows one button per app", len(bar["buttons"]) < len(bar["items"])
+          and any(b.startswith("TextEdit x") and not b.endswith("x1") for b in bar["buttons"]), str(bar["buttons"]))
+    check("the bar returns to the edge-to-edge style", bar["style"] == "bar" and abs(bar["frame"][0]) < 1, str(bar["frame"]))
+
+two_rows = load("08f-taskbar-two-rows")
+one_row = load("08g-taskbar-one-row")
+if two_rows and one_row:
+    bar = two_rows["taskbar"][0]
+    if two_rows["screens"][0][2] <= 1100:
+        check("the bar grows to two rows when crowded", bar["rows"] == 2 and bar["frame"][3] > 46 and len(bar["items"]) >= 5,
+              f"rows={bar['rows']} frame={bar['frame']} items={len(bar['items'])}")
+    else:
+        # A wide display has room for every button in one row.
+        check("the bar stays at one row while the buttons fit", bar["rows"] == 1 and len(bar["items"]) >= 5,
+              f"rows={bar['rows']} frame={bar['frame']} items={len(bar['items'])}")
+    check("two rows can be switched off", one_row["taskbar"][0]["rows"] == 1 and abs(one_row["taskbar"][0]["frame"][3] - 46) < 1,
+          str(one_row["taskbar"][0]["frame"]))
+
+agenda_open = load("08h-agenda-open")
+agenda_closed = load("08i-agenda-closed")
+if agenda_open and agenda_closed:
+    check("the clock popup opens", agenda_open["agenda"]["visible"], str(agenda_open["agenda"]))
+    check("the clock popup closes", not agenda_closed["agenda"]["visible"], str(agenda_closed["agenda"]))
+
+tray = load("10b-tray-open")
+if tray:
+    check("the tray button opens the hidden-icon list", tray["menubar"]["dropdownOpen"], str(tray["menubar"]["dropdownOpen"]))
+    check("the tray shows the hidden count", tray["taskbar"][0]["trayCount"] == tray["menubar"]["count"],
+          f"tray={tray['taskbar'][0]['trayCount']} count={tray['menubar']['count']}")
+
 initial = load("09a-menubar-initial")
 hidden = load("09-menubar-hidden")
 dropdown = load("10-menubar-dropdown")

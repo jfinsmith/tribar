@@ -12,9 +12,15 @@ public final class Thumbnailer: ObservableObject {
 
     private init() {}
 
-    /// False without Screen Recording permission; callers then show app icons.
+    /// False without Screen Recording permission, or when the user switched thumbnails off;
+    /// callers then show app icons and the screen is never captured.
     public var isAvailable: Bool {
-        Permissions.screenRecording && (PrivateAPI.capabilities["capture"] ?? false)
+        Settings.shared.useThumbnails && Permissions.screenRecording && (PrivateAPI.capabilities["capture"] ?? false)
+    }
+
+    /// Drops every captured image, for when thumbnails are switched off.
+    public func clear() {
+        images.removeAll()
     }
 
     public func refresh(_ ids: [UInt32], maxPixelWidth: CGFloat = 560) {
