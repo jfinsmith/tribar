@@ -205,9 +205,9 @@ sleep 0.5
 
 # Clipboard history records copies and lists them.
 printf 'tribar clipboard first' | pbcopy
-sleep 1.5
+sleep 2.5
 printf 'tribar clipboard second' | pbcopy
-sleep 1.5
+sleep 2.5
 cmd clipboard-toggle
 sleep 1.5
 dump 08n-clipboard-open

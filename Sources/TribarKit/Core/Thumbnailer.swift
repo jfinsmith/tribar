@@ -94,10 +94,24 @@ public final class IconCache: ObservableObject {
                 self.pending.remove(source)
                 guard let image else { return }
                 self.images[source] = image
-                self.revision += 1
+                self.announce()
             }
         }
         return nil
+    }
+
+    private var announcing = false
+
+    /// Tells views that new icons are ready. Icons often arrive in bursts (a list of eighty
+    /// apps), and redrawing every icon on screen once per arrival would stall the app, so a
+    /// burst is announced once.
+    private func announce() {
+        guard !announcing else { return }
+        announcing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            self.announcing = false
+            self.revision += 1
+        }
     }
 
     public func forget(pid: Int32) {

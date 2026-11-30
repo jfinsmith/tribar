@@ -58,7 +58,7 @@ final class ClipboardHistory: ObservableObject {
     func start() {
         guard timer == nil else { return }
         lastChange = NSPasteboard.general.changeCount
-        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in self?.poll() }
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
