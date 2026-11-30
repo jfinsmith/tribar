@@ -51,6 +51,14 @@ if ! kill -0 "$APP_PID" 2>/dev/null; then
     echo "FAIL: Tribar exited at launch"; cat "$OUT/app.log"; exit 1
 fi
 
+# Wait until the app has read the open windows; a cold machine can take a while.
+for attempt in $(seq 1 25); do
+    "$BIN" --test dump >/dev/null 2>&1 || true
+    COUNT=$(python3 -c "import json;print(len(json.load(open('$TRIBAR_TEST_DUMP'))['registry']['windows']))" 2>/dev/null || echo 0)
+    [ "$COUNT" -ge 3 ] && break
+    sleep 1
+done
+echo "ready after $attempt checks with $COUNT windows"
 dump 01-launch
 shot 01-launch
 
