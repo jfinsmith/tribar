@@ -22,8 +22,27 @@ public enum ClipboardLogic {
     ]
 
     public static func shouldRecord(text: String?, types: [String]) -> Bool {
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= maxLength else { return false }
-        return privateTypes.isDisjoint(with: types)
+        read(text: text, types: types) == .record
+    }
+
+    public enum Reading: Equatable {
+        /// Text worth remembering.
+        case record
+        /// Marked private or temporary, too long, or not text at all: leave it alone.
+        case skip
+        /// The copy has been announced but its text is not there yet: look again shortly.
+        case notReady
+    }
+
+    /// What to do with the clipboard just after it changed. Apps announce a copy first and
+    /// supply the text a moment later, so "nothing there" right after a change means "not yet".
+    public static func read(text: String?, types: [String]) -> Reading {
+        guard privateTypes.isDisjoint(with: types) else { return .skip }
+        guard let text else { return .notReady }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return text.isEmpty ? .notReady : .skip
+        }
+        return text.count <= maxLength ? .record : .skip
     }
 
     /// Adds a copy to the history, newest first. Copying something again moves it to the front.
@@ -78,15 +97,29 @@ final class ClipboardHistory: ObservableObject {
         entries.removeAll { $0.id == entry.id }
     }
 
+    /// How many more times to look for the text of the latest copy before giving up on it.
+    private var retriesLeft = 0
+
     private func poll() {
         let pasteboard = NSPasteboard.general
-        guard pasteboard.changeCount != lastChange else { return }
-        lastChange = pasteboard.changeCount
+        if pasteboard.changeCount != lastChange {
+            lastChange = pasteboard.changeCount
+            retriesLeft = 6
+        }
+        guard retriesLeft > 0 else { return }
         let types = (pasteboard.types ?? []).map(\.rawValue)
         let text = pasteboard.string(forType: .string)
-        guard ClipboardLogic.shouldRecord(text: text, types: types), let text else { return }
-        entries = ClipboardLogic.adding(text, to: entries, nextID: nextID)
-        nextID += 1
+        switch ClipboardLogic.read(text: text, types: types) {
+        case .notReady:
+            retriesLeft -= 1
+        case .skip:
+            retriesLeft = 0
+        case .record:
+            retriesLeft = 0
+            guard let text else { return }
+            entries = ClipboardLogic.adding(text, to: entries, nextID: nextID)
+            nextID += 1
+        }
     }
 
     /// Puts an entry back on the clipboard and, when `paste` is set, pastes it into the app in front.
