@@ -15,6 +15,10 @@ public enum CommandLineTools {
         case "--keys":
             guard arguments.count >= 3 else { return 2 }
             return postKeys(arguments[2])
+        case "--drag":
+            guard arguments.count >= 6, let x1 = Double(arguments[2]), let y1 = Double(arguments[3]),
+                  let x2 = Double(arguments[4]), let y2 = Double(arguments[5]) else { return 2 }
+            return drag(from: CGPoint(x: x1, y: y1), to: CGPoint(x: x2, y: y2))
         case "--fixture-status-item":
             guard arguments.count >= 3 else { return 2 }
             runStatusItemFixture(name: arguments[2])
@@ -82,6 +86,29 @@ public enum CommandLineTools {
                 usleep(40_000)
             }
         }
+        return 0
+    }
+
+    /// Drags with the real mouse from one point to another (top-left screen coordinates).
+    private static func drag(from start: CGPoint, to end: CGPoint) -> Int32 {
+        let source = CGEventSource(stateID: .hidSystemState)
+        func post(_ type: CGEventType, _ point: CGPoint) {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+        }
+        post(.mouseMoved, start)
+        usleep(150_000)
+        post(.leftMouseDown, start)
+        usleep(120_000)
+        let steps = 24
+        for step in 1...steps {
+            let fraction = CGFloat(step) / CGFloat(steps)
+            post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction))
+            usleep(25_000)
+        }
+        usleep(250_000)
+        post(.leftMouseUp, end)
+        usleep(150_000)
         return 0
     }
 

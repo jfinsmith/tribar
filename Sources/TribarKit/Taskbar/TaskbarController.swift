@@ -257,6 +257,11 @@ public final class TaskbarController {
         }
         model.onShowDesktop = { [weak self] in self?.toggleShowDesktop() }
         model.onHidePart = { [weak self] part in self?.hidePart(part) }
+        model.onDrag = { [weak self, weak model] id, point in
+            guard let model else { return }
+            self?.hidePreview()
+            self?.drag(id, to: point, in: model)
+        }
         model.onTrayClick = { [weak self, weak panel] frame in
             guard let panel else { return }
             self?.openTray?(Self.screenRect(of: frame, in: panel))
@@ -478,6 +483,40 @@ public final class TaskbarController {
         previewPanel?.orderOut(nil)
     }
 
+    // MARK: Reordering by drag
+
+    /// Moves the dragged button or pin when the pointer has passed a neighbour's middle.
+    private func drag(_ id: String, to point: CGPoint, in model: TaskbarModel) {
+        if id.hasPrefix("pin-") {
+            let order = model.pins.map { TaskbarView.pinID($0) }
+            guard let from = order.firstIndex(of: id),
+                  let to = TaskbarLogic.dragTarget(order: order, frames: model.frames, dragged: id, pointer: point) else { return }
+            movePin(model.pins[from].bundleID, beside: model.pins[to].bundleID, after: to > from)
+        } else {
+            let buttons = model.buttons
+            let order = buttons.map(\.id)
+            guard let from = order.firstIndex(of: id),
+                  let to = TaskbarLogic.dragTarget(order: order, frames: model.frames, dragged: id, pointer: point) else { return }
+            moveButton(from: from, to: to, in: model)
+        }
+    }
+
+    private func moveButton(from: Int, to: Int, in model: TaskbarModel) {
+        let rearranged = TaskbarLogic.moved(model.buttons, from: from, to: to)
+        firstSeen = TaskbarLogic.reorderedSequence(buttons: rearranged, firstSeen: firstSeen)
+        update()
+    }
+
+    /// Pins live in the settings, which may also hold apps that are not installed and so not
+    /// shown; the move is made relative to the neighbour rather than by position.
+    private func movePin(_ bundleID: String, beside neighbour: String, after: Bool) {
+        var pins = settings.pinnedBundleIDs.filter { $0 != bundleID }
+        guard let index = pins.firstIndex(of: neighbour) else { return }
+        pins.insert(bundleID, at: after ? index + 1 : index)
+        settings.pinnedBundleIDs = pins
+        update()
+    }
+
     /// Switches off one optional part of the bar, from its right-click menu.
     private func hidePart(_ part: String) {
         switch part {
@@ -631,6 +670,18 @@ public final class TaskbarController {
             }
         }
         return false
+    }
+
+    /// Button frames on screen, in top-left global coordinates, for tests that drag with the mouse.
+    public var buttonFrames: [[String: Any]] {
+        guard let bar = bars.first else { return [] }
+        let origin = ScreenGeometry.topLeftRect(fromCocoa: bar.panel.frame).origin
+        func entry(_ id: String, _ name: String) -> [String: Any]? {
+            guard let frame = bar.model.frames[id] else { return nil }
+            return ["id": id, "name": name, "x": Double(origin.x + frame.midX), "y": Double(origin.y + frame.midY)]
+        }
+        return bar.model.buttons.compactMap { entry($0.id, $0.title) }
+            + bar.model.pins.compactMap { entry(TaskbarView.pinID($0), $0.name) }
     }
 
     public func clickTray() {

@@ -144,6 +144,7 @@ final class TestHooks: NSObject {
                  "focused": bar.focused ?? "", "pins": bar.pins, "buttons": bar.buttons, "rows": bar.rows,
                  "style": bar.style, "trayCount": bar.trayCount ?? -1]
             }
+            state["buttonFrames"] = taskbar.buttonFrames
             state["start"] = ["open": taskbar.isStartMenuOpen, "apps": AppCatalog.shared.apps.count,
                               "top": StartLogic.ordered(AppCatalog.shared.apps, query: "").suffix(3).map(\.name)]
             state["clipboard"] = ["open": taskbar.isClipboardOpen, "running": ClipboardHistory.shared.isRunning,

@@ -1,12 +1,17 @@
 # Tribar release notes
 
-## 0.3.1
+## 0.3.2
 
 ### Taskbar
 
+- Drag a window button along the bar to put it where you want; the others slide out of the way. Pinned apps can be dragged into a new order the same way.
 - Tighter spacing throughout, so pinned apps, widgets and the clock take less room and window buttons get more.
 - Right-click the Start button, a widget, the hidden-icons count, Show Desktop or the clock and choose Hide from Taskbar.
 - The switches for the clock, Show Desktop and the hidden-icons count now sit together in Settings › Taskbar › Next to the clock.
+
+### Fixes
+
+- Opening the Start menu no longer makes the rest of Tribar stutter while app icons load.
 
 ## 0.3.0
 

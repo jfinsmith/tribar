@@ -142,6 +142,46 @@ public enum TaskbarLogic {
         return buttonCount > max(capacity, 1) ? 2 : 1
     }
 
+    // MARK: Reordering by drag
+
+    /// Where a dragged button should move to, given where the pointer is, or nil to leave the
+    /// order alone. `order` lists the button ids as shown; frames share the pointer's coordinates.
+    ///
+    /// The button moves once the pointer passes the middle of a neighbour, so it does not
+    /// flip back and forth while the pointer sits on a boundary.
+    public static func dragTarget(order: [String], frames: [String: CGRect], dragged: String, pointer: CGPoint) -> Int? {
+        guard let from = order.firstIndex(of: dragged) else { return nil }
+        for (index, id) in order.enumerated() where id != dragged {
+            guard let frame = frames[id], frame.insetBy(dx: 0, dy: -8).contains(pointer) else { continue }
+            // A button on another row is simply taken over.
+            if let own = frames[dragged], abs(own.midY - frame.midY) > frame.height / 2 { return index }
+            if from < index, pointer.x > frame.midX { return index }
+            if from > index, pointer.x < frame.midX { return index }
+            return nil
+        }
+        return nil
+    }
+
+    /// `order` with the element at `from` moved so that it ends up at `to`.
+    public static func moved<Element>(_ order: [Element], from: Int, to: Int) -> [Element] {
+        guard order.indices.contains(from), order.indices.contains(to), from != to else { return order }
+        var result = order
+        let element = result.remove(at: from)
+        result.insert(element, at: to)
+        return result
+    }
+
+    /// New ordering numbers after buttons are rearranged. The windows keep the same set of
+    /// numbers, handed out again in the new order, so other displays' windows are unaffected.
+    public static func reorderedSequence(buttons: [TaskbarButton], firstSeen: [UInt32: Int]) -> [UInt32: Int] {
+        let windows = buttons.flatMap(\.windows).map(\.id)
+        let numbers = windows.compactMap { firstSeen[$0] }.sorted()
+        guard numbers.count == windows.count else { return firstSeen }
+        var result = firstSeen
+        for (id, number) in zip(windows, numbers) { result[id] = number }
+        return result
+    }
+
     /// Whether titles still fit: once a button would be narrower than a few letters, the bar
     /// shows icons alone rather than an icon and an ellipsis.
     public static func titlesFit(buttonCount: Int, rows: Int, availableWidth: CGFloat, spacing: CGFloat,
