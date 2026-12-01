@@ -632,6 +632,18 @@ final class WidgetLogicTests: XCTestCase {
         XCTAssertFalse(ClipboardLogic.shouldRecord(text: String(repeating: "x", count: ClipboardLogic.maxLength + 1), types: []))
     }
 
+    func testClipboardWaitsForTextThatHasNotArrivedYet() {
+        // Announced but not supplied yet: try again rather than giving up on the copy.
+        XCTAssertEqual(ClipboardLogic.read(text: nil, types: ["public.utf8-plain-text"]), .notReady)
+        XCTAssertEqual(ClipboardLogic.read(text: "", types: []), .notReady)
+        XCTAssertEqual(ClipboardLogic.read(text: "hello", types: []), .record)
+        // Whitespace alone, private markers and oversized text are final answers.
+        XCTAssertEqual(ClipboardLogic.read(text: "  \n ", types: []), .skip)
+        XCTAssertEqual(ClipboardLogic.read(text: nil, types: ["org.nspasteboard.ConcealedType"]), .skip)
+        XCTAssertEqual(ClipboardLogic.read(text: "secret", types: ["org.nspasteboard.ConcealedType"]), .skip)
+        XCTAssertEqual(ClipboardLogic.read(text: String(repeating: "x", count: ClipboardLogic.maxLength + 1), types: []), .skip)
+    }
+
     func testClipboardPreviewAndFilter() {
         XCTAssertEqual(ClipboardLogic.preview("  line one\n\tline   two  "), "line one line two")
         XCTAssertEqual(ClipboardLogic.preview(String(repeating: "a", count: 200), limit: 10), "aaaaaaaaaa…")

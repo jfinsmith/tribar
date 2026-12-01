@@ -11,7 +11,8 @@
 
 ### Fixes
 
-- Opening the Start menu no longer makes the rest of Tribar stutter while app icons load.
+- Clipboard history no longer misses a copy now and then. It used to give up when it looked at the clipboard a moment before the text arrived.
+- Less redrawing while many app icons load at once, as when the Start menu opens.
 
 ## 0.3.0
 
