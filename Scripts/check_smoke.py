@@ -294,6 +294,10 @@ if installed:
         check("the hidden-icon layout survives a restart",
               installed["menubar"]["count"] == rehidden["menubar"]["count"] and installed["menubar"]["count"] >= 2,
               f"before {rehidden['menubar']['hidden']}, after {installed['menubar']['hidden']}; saved: {read('status-item-defaults.txt')}")
+    if offered:
+        check("the taskbar keeps its order across a restart",
+              installed["taskbar"][0]["items"] == offered["taskbar"][0]["items"] and len(offered["taskbar"][0]["items"]) >= 3,
+              f"before {offered['taskbar'][0]['items']} after {installed['taskbar'][0]['items']}")
     check("modules run again after updating", installed.get("switcher", {}).get("listening") is True
           and len(installed.get("taskbar", [])) >= 1, str(installed.get("switcher")))
 
