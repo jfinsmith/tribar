@@ -297,11 +297,23 @@ public final class WindowRegistry: ObservableObject {
             return !windowSpaces.isEmpty && Set(windowSpaces).isDisjoint(with: spaces.current)
         }
         if !foreign.isEmpty {
-            let remote = remoteElements(pid: app.pid, state: state, wanted: Set(foreign.map(\.id)))
+            // A window that was just on this Space is already known; only strangers need the search.
+            state.lock.lock()
+            let previous = state.scan
+            state.lock.unlock()
+            let known = previous?.elements ?? [:]
+            let strangers = Set(foreign.map(\.id)).subtracting(known.keys)
+            let remote = strangers.isEmpty ? [:] : remoteElements(pid: app.pid, state: state, wanted: strangers)
             for window in foreign {
-                guard let element = remote[window.id] else { continue }
-                scan.elements[window.id] = element
-                scan.windows.append(Self.makeInfo(element: element, id: window.id, app: app, onCurrentSpace: false))
+                if let element = remote[window.id] ?? known[window.id] {
+                    scan.elements[window.id] = element
+                    scan.windows.append(Self.makeInfo(element: element, id: window.id, app: app, onCurrentSpace: false))
+                } else if let last = previous?.windows.first(where: { $0.id == window.id }) {
+                    // Still exists according to the window server; keep what was last known.
+                    var kept = last
+                    kept.isOnCurrentSpace = false
+                    scan.windows.append(kept)
+                }
             }
         }
         return scan

@@ -775,3 +775,101 @@ final class TaskbarDragTests: XCTestCase {
         XCTAssertEqual(TaskbarLogic.reorderedSequence(buttons: swapped, firstSeen: firstSeen), [2: 10, 1: 20, 3: 30, 99: 25])
     }
 }
+
+final class TaskbarOrderTests: XCTestCase {
+    private typealias Window = TaskbarOrder.Window
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+
+    private func shown(_ order: TaskbarOrder, _ windows: [TaskbarOrder.Window]) -> [UInt32] {
+        windows.map(\.id).sorted { (order.sequence[$0] ?? Int.max) < (order.sequence[$1] ?? Int.max) }
+    }
+
+    private let a1 = Window(id: 10, pid: 1, bundleID: "a")
+    private let b1 = Window(id: 20, pid: 2, bundleID: "b")
+    private let c1 = Window(id: 30, pid: 3, bundleID: "c")
+
+    func testAWindowKeepsItsPlaceWhileBrieflyMissing() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1, c1], now: start)
+        XCTAssertEqual(shown(order, [a1, b1, c1]), [10, 20, 30])
+        // "a" drops out of the list (another Space, or its app is busy) and comes back.
+        order.update(windows: [b1, c1], now: start.addingTimeInterval(5))
+        order.update(windows: [b1, c1], now: start.addingTimeInterval(120))
+        order.update(windows: [a1, b1, c1], now: start.addingTimeInterval(125))
+        XCTAssertEqual(shown(order, [a1, b1, c1]), [10, 20, 30])
+        XCTAssertTrue(order.absentSince.isEmpty)
+    }
+
+    func testAWindowGoneForLongIsForgotten() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1], now: start)
+        order.update(windows: [b1], now: start.addingTimeInterval(1))
+        XCTAssertNotNil(order.sequence[10])
+        order.update(windows: [b1], now: start.addingTimeInterval(TaskbarOrder.grace + 5))
+        XCTAssertNil(order.sequence[10])
+        XCTAssertNil(order.absentSince[10])
+    }
+
+    func testANewWindowJoinsItsAppsOtherWindows() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1, c1], now: start)
+        let a2 = Window(id: 40, pid: 1, bundleID: "a")
+        order.update(windows: [a1, b1, c1, a2], now: start)
+        XCTAssertEqual(shown(order, [a1, b1, c1, a2]), [10, 40, 20, 30])
+        let a3 = Window(id: 50, pid: 1, bundleID: "a")
+        order.update(windows: [a1, b1, c1, a2, a3], now: start)
+        XCTAssertEqual(shown(order, [a1, b1, c1, a2, a3]), [10, 40, 50, 20, 30])
+    }
+
+    func testAReopenedAppReturnsToItsOldPlace() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1, c1], now: start)
+        XCTAssertEqual(order.appOrder, ["a", "b", "c"])
+        // "b" quits and is forgotten, then is opened again as a new process with a new window.
+        order.update(windows: [a1, c1], now: start.addingTimeInterval(1))
+        order.update(windows: [a1, c1], now: start.addingTimeInterval(TaskbarOrder.grace + 5))
+        XCTAssertEqual(order.appOrder, ["a", "b", "c"])
+        let b2 = Window(id: 60, pid: 9, bundleID: "b")
+        order.update(windows: [a1, c1, b2], now: start.addingTimeInterval(TaskbarOrder.grace + 10))
+        XCTAssertEqual(shown(order, [a1, c1, b2]), [10, 60, 30])
+    }
+
+    func testANeverSeenAppGoesAtTheEnd() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1], now: start)
+        let d1 = Window(id: 5, pid: 4, bundleID: "d")
+        let nameless = Window(id: 6, pid: 5, bundleID: nil)
+        order.update(windows: [a1, b1, d1, nameless], now: start)
+        XCTAssertEqual(shown(order, [a1, b1, d1, nameless]), [10, 20, 5, 6])
+        XCTAssertEqual(order.appOrder, ["a", "b", "d"])
+    }
+
+    func testDraggingChangesTheRememberedAppOrderButKeepsClosedAppsSlots() {
+        var order = TaskbarOrder(appOrder: ["a", "b", "c"])
+        order.update(windows: [a1, c1], now: start)
+        XCTAssertEqual(shown(order, [a1, c1]), [10, 30])
+        XCTAssertEqual(order.appOrder, ["a", "b", "c"])
+        // The user drags "c" in front of "a".
+        order.apply([30: order.sequence[10]!, 10: order.sequence[30]!], windows: [a1, c1])
+        XCTAssertEqual(shown(order, [a1, c1]), [30, 10])
+        XCTAssertEqual(order.appOrder, ["c", "b", "a"])
+        // "b", opened later, still lands between them.
+        order.update(windows: [a1, c1, b1], now: start)
+        XCTAssertEqual(shown(order, [a1, c1, b1]), [30, 20, 10])
+    }
+
+    func testTheOrderSurvivesBeingSavedAndLoaded() {
+        var order = TaskbarOrder()
+        order.update(windows: [a1, b1, c1], now: start)
+        order.apply([30: 0, 10: 1, 20: 2], windows: [a1, b1, c1])
+        let restored = TaskbarOrder(sequence: TaskbarOrder.sequence(fromSaved: order.saved), appOrder: order.appOrder)
+        XCTAssertEqual(shown(restored, [a1, b1, c1]), [30, 10, 20])
+        // After loading, windows arriving one at a time (as they do at launch) keep that order.
+        var relaunched = restored
+        relaunched.update(windows: [b1], now: start)
+        relaunched.update(windows: [b1, a1], now: start)
+        relaunched.update(windows: [b1, a1, c1], now: start)
+        XCTAssertEqual(shown(relaunched, [a1, b1, c1]), [30, 10, 20])
+        XCTAssertEqual(TaskbarOrder.sequence(fromSaved: ["12": 3, "junk": 4]), [12: 3])
+    }
+}

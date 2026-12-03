@@ -67,7 +67,9 @@ appears.
 
 - Click a button to bring its window forward. Click the focused window's button to minimize it.
 - Middle-click closes a window. Right-click for more, including pinning an app.
-- Drag a button or a pinned app along the bar to reorder it.
+- Drag a button or a pinned app along the bar to reorder it. The order sticks: windows keep
+  their place across Spaces and restarts, a new window opens beside its app's others, and a
+  reopened app returns to where it was.
 - Hover a button for a thumbnail.
 - **Click the clock** for a popup with a month calendar, today's events and the tasks due
   today. The first time, allow Calendar and Reminders in the popup. Tick a task to mark it done.

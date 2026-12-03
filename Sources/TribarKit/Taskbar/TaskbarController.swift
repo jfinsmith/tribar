@@ -35,8 +35,51 @@ public final class TaskbarController {
     private var bars: [Bar] = []
     private var cancellables = Set<AnyCancellable>()
     private var notificationTokens: [NSObjectProtocol] = []
-    private var firstSeen: [UInt32: Int] = [:]
-    private var nextSequence = 0
+    private var order = TaskbarOrder()
+    private var savedOrder: [String: Int] = [:]
+    private var savedAppOrder: [String] = []
+    private var firstSeen: [UInt32: Int] { order.sequence }
+
+    private static let orderKey = "taskbarWindowOrder"
+    private static let appOrderKey = "taskbarAppOrder"
+    private static let orderBootKey = "taskbarWindowOrderBoot"
+
+    /// When this Mac started, to the nearest few seconds. Window numbers start over at each
+    /// start-up, so a saved window order only means something within the same one.
+    private static var bootTime: Double {
+        (Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime).rounded()
+    }
+
+    private func loadOrder() {
+        let defaults = UserDefaults.standard
+        let appOrder = defaults.stringArray(forKey: Self.appOrderKey) ?? []
+        var sequence: [UInt32: Int] = [:]
+        if abs(defaults.double(forKey: Self.orderBootKey) - Self.bootTime) < 30,
+           let saved = defaults.dictionary(forKey: Self.orderKey) as? [String: Int] {
+            sequence = TaskbarOrder.sequence(fromSaved: saved)
+        }
+        order = TaskbarOrder(sequence: sequence, appOrder: appOrder)
+        savedOrder = order.saved
+        savedAppOrder = appOrder
+    }
+
+    private func saveOrderIfChanged() {
+        let defaults = UserDefaults.standard
+        let current = order.saved
+        if current != savedOrder {
+            savedOrder = current
+            defaults.set(current, forKey: Self.orderKey)
+            defaults.set(Self.bootTime, forKey: Self.orderBootKey)
+        }
+        if order.appOrder != savedAppOrder {
+            savedAppOrder = order.appOrder
+            defaults.set(order.appOrder, forKey: Self.appOrderKey)
+        }
+    }
+
+    private static func orderWindows(_ windows: [WindowInfo]) -> [TaskbarOrder.Window] {
+        windows.map { TaskbarOrder.Window(id: $0.id, pid: $0.pid, bundleID: $0.bundleID) }
+    }
     private var nudgeAttempts: [UInt32: Int] = [:]
     private var nudgeFrames: [UInt32: CGRect] = [:]
     private var pinNames: [String: String] = [:]
@@ -65,6 +108,7 @@ public final class TaskbarController {
     public func start() {
         guard !started else { return }
         started = true
+        loadOrder()
         rebuild()
         registry.$windows.combineLatest(registry.$focusedWindowID, registry.$runningBundleIDs)
             .receive(on: DispatchQueue.main)
@@ -282,12 +326,10 @@ public final class TaskbarController {
     private func update() {
         guard started else { return }
         let windows = registry.windows
-        for window in windows where firstSeen[window.id] == nil {
-            firstSeen[window.id] = nextSequence
-            nextSequence += 1
-        }
+        // Oldest first, so windows that arrive together keep the order they were opened in.
+        order.update(windows: Self.orderWindows(windows.sorted { $0.id < $1.id }), now: Date())
+        saveOrderIfChanged()
         let liveIDs = Set(windows.map(\.id))
-        firstSeen = firstSeen.filter { liveIDs.contains($0.key) }
         thumbnails.prune(keeping: liveIDs)
 
         resolvePinNamesIfNeeded()
@@ -503,7 +545,8 @@ public final class TaskbarController {
 
     private func moveButton(from: Int, to: Int, in model: TaskbarModel) {
         let rearranged = TaskbarLogic.moved(model.buttons, from: from, to: to)
-        firstSeen = TaskbarLogic.reorderedSequence(buttons: rearranged, firstSeen: firstSeen)
+        order.apply(TaskbarLogic.reorderedSequence(buttons: rearranged, firstSeen: firstSeen),
+                    windows: Self.orderWindows(registry.windows))
         update()
     }
 

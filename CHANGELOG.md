@@ -1,5 +1,17 @@
 # Tribar release notes
 
+## 0.3.3
+
+### Taskbar
+
+- The bar no longer rearranges itself. A window keeps its place when you switch Spaces, when its app is busy, and when Tribar restarts or updates.
+- A new window of an app opens next to that app's other windows.
+- An app you close and reopen comes back where it was, between the same neighbours.
+
+### Fixes
+
+- Windows on other Spaces no longer flicker in and out of the switcher's list.
+
 ## 0.3.2
 
 ### Taskbar
