@@ -68,6 +68,8 @@ public struct TaskbarMetrics: Equatable {
     public var buttonHeight: CGFloat
     public var labelledWidth: CGFloat
     public var minButtonWidth: CGFloat
+    /// The narrowest a titled button gets: its icon and a little air.
+    public var compactWidth: CGFloat
     /// True when the bar is too short for the date to sit under the time.
     public var clockOnOneLine: Bool
 
@@ -91,6 +93,7 @@ public struct TaskbarMetrics: Equatable {
         // Wide enough for a useful amount of title at this text size.
         labelledWidth = max(150, (fontSize * 14.5).rounded())
         minButtonWidth = showsLabels ? max(80, (fontSize * 7).rounded()) : buttonHeight + 6
+        compactWidth = iconSize + 8
         clockOnOneLine = totalHeight < (fontSize * 2.6).rounded() + 8
     }
 }
@@ -182,14 +185,36 @@ public enum TaskbarLogic {
         return result
     }
 
-    /// Whether titles still fit: once a button would be narrower than a few letters, the bar
-    /// shows icons alone rather than an icon and an ellipsis.
-    public static func titlesFit(buttonCount: Int, rows: Int, availableWidth: CGFloat, spacing: CGFloat,
-                                 fontSize: CGFloat) -> Bool {
-        guard buttonCount > 0 else { return true }
-        let perRow = CGFloat(Int((Double(buttonCount) / Double(max(rows, 1))).rounded(.up)))
-        let width = (availableWidth - spacing * (perRow - 1)) / perRow
-        return width >= fontSize * 6
+    /// How a window button uses the width it was given. Buttons share the bar's room equally,
+    /// so as more windows open each one narrows a little: first its padding tightens, then its
+    /// title gets shorter, and only when no more than a letter or two would be left does it
+    /// show the icon alone.
+    public struct ButtonFit: Equatable {
+        public var showsTitle: Bool
+        /// Whether a grouped button still has room for its window count.
+        public var showsCount: Bool
+        public var padding: CGFloat
+        public var spacing: CGFloat
+        /// The width left for the title.
+        public var titleWidth: CGFloat
+    }
+
+    public static func buttonFit(width: CGFloat, iconSize: CGFloat, fontSize: CGFloat,
+                                 wantsTitle: Bool, hasCount: Bool) -> ButtonFit {
+        let iconOnly = ButtonFit(showsTitle: false, showsCount: false, padding: 0, spacing: 0, titleWidth: 0)
+        guard wantsTitle else { return iconOnly }
+        // 9 points of padding on a roomy button, easing down to 4 on a narrow one. Not rounded,
+        // so the title never gets longer as its button gets narrower.
+        let padding = min(9, max(4, width / 13))
+        let spacing = min(7, max(5, padding - 2))
+        var titleWidth = width - padding * 2 - iconSize - spacing
+        // Room for about three letters; less than that reads as noise.
+        guard titleWidth >= (fontSize * 1.5).rounded() else { return iconOnly }
+        let countWidth = (fontSize * 1.9).rounded() + spacing
+        let showsCount = hasCount && titleWidth - countWidth >= fontSize * 3
+        if showsCount { titleWidth -= countWidth }
+        return ButtonFit(showsTitle: true, showsCount: showsCount, padding: padding, spacing: spacing,
+                         titleWidth: titleWidth)
     }
 
     /// Splits buttons across rows, top row first, keeping their order.

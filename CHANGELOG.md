@@ -1,5 +1,13 @@
 # Tribar release notes
 
+## 0.3.4
+
+### Taskbar
+
+- A crowded bar no longer jumps to icons only. Buttons share the whole width and get a little narrower with each window you open, shortening their titles as they go.
+- A title that does not fit fades out at the end, which leaves room for a letter or two more than an ellipsis did.
+- A button shows its icon alone only when there is no room left for about three letters, and it still takes its share of the bar, so no space sits empty.
+
 ## 0.3.3
 
 ### Taskbar

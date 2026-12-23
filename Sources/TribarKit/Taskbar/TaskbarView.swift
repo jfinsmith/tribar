@@ -9,7 +9,8 @@ final class TaskbarModel: ObservableObject {
     @Published var metrics = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
     /// How many menu bar icons are hidden, or nil when the tray button should not show.
     @Published var trayCount: Int?
-    /// Whether window titles are drawn: the user's setting, unless the bar is too crowded for them.
+    /// Whether window titles are drawn at all: the user's setting. Each button then shows as
+    /// much of its title as its width allows.
     @Published var showsLabels = true
 
     /// Button frames in the bar's own coordinates (origin top left), for middle-click hit testing.
@@ -18,6 +19,8 @@ final class TaskbarModel: ObservableObject {
     var clockFrame: CGRect = .zero
     var startFrame: CGRect = .zero
     var clipboardFrame: CGRect = .zero
+    /// The empty stretch between the window buttons and the right-hand parts.
+    var slackFrame: CGRect = .zero
 
     var onActivate: ((TaskbarButton) -> Void)?
     var onFocusWindow: ((TaskbarItem) -> Void)?
@@ -122,6 +125,7 @@ struct TaskbarView: View {
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.82), value: model.buttons.map(\.id))
             Spacer(minLength: 4)
+                .background(frameReader { model.slackFrame = $0 })
             WidgetsView(widgets: appearance.widgets, metrics: metrics, onHide: { model.onHidePart?($0.rawValue) }) {
                 model.onClipboardClick?(model.clipboardFrame)
             }
@@ -327,30 +331,37 @@ private struct WindowButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(9, metrics.buttonHeight * 0.26), style: .continuous)
         Button(action: action) {
-            HStack(spacing: 7) {
-                AppIcon(pid: button.pid)
-                    .frame(width: metrics.iconSize, height: metrics.iconSize)
-                    .overlay(alignment: .topTrailing) {
-                        if let badge = button.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
-                    }
-                if showsLabel {
-                    Text(button.title)
-                        .font(.system(size: metrics.fontSize, weight: button.isFocused ? .semibold : .regular))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if button.windows.count > 1 {
-                        Text("\(button.windows.count)")
-                            .font(.system(size: max(9, metrics.fontSize - 2), weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.primary.opacity(0.12)))
+            // The button's width comes from the row, which shares its room equally; what goes
+            // inside follows from that width.
+            GeometryReader { proxy in
+                let fit = TaskbarLogic.buttonFit(width: proxy.size.width, iconSize: metrics.iconSize,
+                                                 fontSize: metrics.fontSize, wantsTitle: showsLabel,
+                                                 hasCount: button.windows.count > 1)
+                HStack(spacing: fit.spacing) {
+                    AppIcon(pid: button.pid)
+                        .frame(width: metrics.iconSize, height: metrics.iconSize)
+                        .overlay(alignment: .topTrailing) {
+                            if let badge = button.badge { BadgeView(text: badge).offset(x: 6, y: -4) }
+                        }
+                    if fit.showsTitle {
+                        FadingTitle(text: button.title,
+                                    font: .system(size: metrics.fontSize, weight: button.isFocused ? .semibold : .regular))
+                        if fit.showsCount {
+                            Text("\(button.windows.count)")
+                                .font(.system(size: max(9, metrics.fontSize - 2), weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.primary.opacity(0.12)))
+                        }
                     }
                 }
+                .padding(.horizontal, fit.padding)
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .padding(.horizontal, showsLabel ? 9 : 0)
-            .frame(minWidth: showsLabel ? 40 : metrics.buttonHeight + 6,
+            .frame(minWidth: showsLabel ? metrics.compactWidth : metrics.buttonHeight + 6,
                    idealWidth: showsLabel ? metrics.labelledWidth : metrics.buttonHeight + 6,
                    maxWidth: showsLabel ? metrics.labelledWidth : metrics.buttonHeight + 6)
             .frame(height: metrics.buttonHeight)
@@ -367,6 +378,36 @@ private struct WindowButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(showsLabel ? "" : button.title)
+    }
+}
+
+/// A one-line title that fills the width it is given. A title too long for that width fades
+/// out at the end instead of ending in an ellipsis, which leaves room for a letter or two more
+/// on a narrow button.
+private struct FadingTitle: View {
+    let text: String
+    let font: Font
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            // Takes exactly the width on offer; the full title is drawn over it and cut off.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) { label }
+                .clipped()
+                .mask {
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 12)
+                    }
+                }
+        }
+    }
+
+    private var label: some View {
+        Text(text).font(font).lineLimit(1).fixedSize()
     }
 }
 

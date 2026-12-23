@@ -32,6 +32,7 @@ final class TestHooks: NSObject {
         case "switcher-commit": app.switcher?.commit()
         case "switcher-cancel": app.switcher?.cancel()
         case "taskbar-activate": _ = app.taskbar?.activateItem(matching: argument)
+        case "taskbar-crowd": app.taskbar?.crowd(toButtonWidth: Double(argument) ?? 0)
         case "menubar-open": app.menuBar?.openDropdown()
         case "menubar-close": app.menuBar?.closeDropdown()
         case "menubar-scan": app.menuBar?.scan()
@@ -145,6 +146,8 @@ final class TestHooks: NSObject {
                  "style": bar.style, "trayCount": bar.trayCount ?? -1]
             }
             state["buttonFrames"] = taskbar.buttonFrames
+            state["buttonSlack"] = taskbar.slack
+            state["buttonLimits"] = taskbar.buttonWidthLimits
             state["start"] = ["open": taskbar.isStartMenuOpen, "apps": AppCatalog.shared.apps.count,
                               "top": StartLogic.ordered(AppCatalog.shared.apps, query: "").suffix(3).map(\.name)]
             state["clipboard"] = ["open": taskbar.isClipboardOpen, "running": ClipboardHistory.shared.isRunning,
