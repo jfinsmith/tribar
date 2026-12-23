@@ -389,13 +389,48 @@ final class TaskbarLayoutTests: XCTestCase {
         XCTAssertEqual(TaskbarLogic.nextWindow(in: last).id, 1)
     }
 
+    func testButtonsShortenTheirTitlesGraduallyAsTheyNarrow() {
+        func fit(_ width: CGFloat, count: Bool = false, wantsTitle: Bool = true) -> TaskbarLogic.ButtonFit {
+            TaskbarLogic.buttonFit(width: width, iconSize: 20, fontSize: 12, wantsTitle: wantsTitle, hasCount: count)
+        }
+        // A roomy button has full padding; the title takes the rest.
+        let wide = fit(174)
+        XCTAssertTrue(wide.showsTitle)
+        XCTAssertEqual(wide.padding, 9)
+        XCTAssertEqual(wide.titleWidth, 174 - 18 - 20 - 7)
+        // Narrower buttons still show a title, each a little shorter than the last: no cliff.
+        var previous = wide.titleWidth
+        for width in stride(from: CGFloat(170), through: 52, by: -2) {
+            let narrow = fit(width)
+            XCTAssertTrue(narrow.showsTitle, "no title at \(width)")
+            XCTAssertLessThanOrEqual(narrow.titleWidth, previous)
+            XCTAssertGreaterThan(narrow.titleWidth, previous - 6, "title jumped at \(width)")
+            XCTAssertGreaterThanOrEqual(narrow.padding, 4)
+            previous = narrow.titleWidth
+        }
+        // The old cut-off was six letters' width (72 points at this size); titles now outlast it.
+        XCTAssertTrue(fit(60).showsTitle)
+        XCTAssertGreaterThanOrEqual(fit(52).titleWidth, 18)
+        // With no room for about three letters the icon stands alone, centred.
+        let tiny = fit(44)
+        XCTAssertFalse(tiny.showsTitle)
+        XCTAssertEqual(tiny.padding, 0)
+        XCTAssertFalse(fit(28).showsTitle)
+        // The window count of a grouped button goes before the title does.
+        XCTAssertTrue(fit(174, count: true).showsCount)
+        XCTAssertLessThan(fit(174, count: true).titleWidth, wide.titleWidth)
+        XCTAssertFalse(fit(80, count: true).showsCount)
+        XCTAssertTrue(fit(80, count: true).showsTitle)
+        XCTAssertEqual(fit(80, count: true).titleWidth, fit(80).titleWidth)
+        // Titles switched off in Settings stay off at any width.
+        XCTAssertFalse(fit(174, wantsTitle: false).showsTitle)
+        // The narrowest button is the icon and a little air.
+        let metrics = TaskbarMetrics(height: 46, rows: 1, showsLabels: true)
+        XCTAssertEqual(metrics.compactWidth, metrics.iconSize + 8)
+        XCTAssertLessThan(metrics.compactWidth, metrics.minButtonWidth)
+    }
+
     func testSecondRowAppearsOnlyWhenButtonsDoNotFit() {
-        // Titles are dropped once a button would be narrower than about six letters.
-        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 4, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
-        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 1, availableWidth: 400, spacing: 4, fontSize: 12))
-        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 400, spacing: 4, fontSize: 12))
-        XCTAssertFalse(TaskbarLogic.titlesFit(buttonCount: 6, rows: 2, availableWidth: 180, spacing: 4, fontSize: 12))
-        XCTAssertTrue(TaskbarLogic.titlesFit(buttonCount: 0, rows: 1, availableWidth: 0, spacing: 4, fontSize: 12))
         // 600 points fit five 116-point buttons with 4-point gaps.
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 5, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 1)
         XCTAssertEqual(TaskbarLogic.rowCount(buttonCount: 6, availableWidth: 600, minButtonWidth: 116, spacing: 4, allowSecondRow: true), 2)

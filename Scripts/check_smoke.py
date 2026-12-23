@@ -151,6 +151,39 @@ if two_rows and one_row:
     check("two rows can be switched off", one_row["taskbar"][0]["rows"] == 1 and abs(one_row["taskbar"][0]["frame"][3] - 46) < 1,
           str(one_row["taskbar"][0]["frame"]))
 
+before_crowd = load("08j1-taskbar-before-crowd")
+crowded = load("08j2-taskbar-crowded")
+packed = load("08j3-taskbar-packed")
+uncrowded = load("08j4-taskbar-uncrowded")
+
+
+def window_buttons(state):
+    return [f for f in state.get("buttonFrames", []) if f["id"].startswith(("window-", "app-"))]
+
+
+if before_crowd and crowded and packed and uncrowded:
+    limits = crowded["buttonLimits"]
+    buttons = window_buttons(crowded)
+    widths = [b["w"] for b in buttons]
+    detail = f"count={len(buttons)} widths={min(widths, default=0):.1f}..{max(widths, default=0):.1f} " \
+             f"slack={crowded['buttonSlack']:.1f} limits={limits} rows={crowded['taskbar'][0]['rows']}"
+    check("crowded buttons narrow together to share the row",
+          len(buttons) >= 4 and crowded["taskbar"][0]["rows"] == 1 and max(widths) - min(widths) < 1.5
+          and max(widths) < limits["max"] - 20 and crowded["buttonSlack"] <= 6, detail)
+    check("narrowed buttons keep part of their titles",
+          all(b["titled"] and b["titleWidth"] >= 18 for b in buttons), detail)
+    buttons = window_buttons(packed)
+    widths = [b["w"] for b in buttons]
+    detail = f"count={len(buttons)} widths={min(widths, default=0):.1f}..{max(widths, default=0):.1f} " \
+             f"slack={packed['buttonSlack']:.1f} limits={limits}"
+    check("a packed bar still fills its row", len(buttons) > len(window_buttons(crowded))
+          and max(widths) - min(widths) < 1.5 and min(widths) >= limits["min"] - 0.5 and packed["buttonSlack"] <= 6, detail)
+    check("titles give way to icons only when no letters fit", not any(b["titled"] for b in buttons), detail)
+    check("the real buttons come back afterwards",
+          sorted(b["name"] for b in window_buttons(uncrowded)) == sorted(b["name"] for b in window_buttons(before_crowd))
+          and any("Filler" in b["name"] for b in buttons),
+          f"before={[b['name'] for b in window_buttons(before_crowd)]} after={[b['name'] for b in window_buttons(uncrowded)]}")
+
 agenda_open = load("08h-agenda-open")
 agenda_closed = load("08i-agenda-closed")
 if agenda_open and agenda_closed:

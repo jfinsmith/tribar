@@ -337,9 +337,17 @@ public final class TaskbarController {
         let pins = PinnedApps.resolve(settings.pinnedBundleIDs, names: pinNames, running: registry.runningBundleIDs,
                                       badges: badges.badges)
         for bar in bars {
-            let items = TaskbarLogic.items(windows: windows, screenFrame: bar.screenFrame, isMainScreen: bar.isMain,
+            var items = TaskbarLogic.items(windows: windows, screenFrame: bar.screenFrame, isMainScreen: bar.isMain,
                                            allSpaces: settings.taskbarAllSpaces, focusedID: registry.focusedWindowID,
                                            firstSeen: firstSeen, badges: badges.badges)
+            if let count = testButtonCount, bar.isMain {
+                items = Array(items.prefix(count))
+                items += (0..<max(0, count - items.count)).map { index in
+                    TaskbarItem(id: UInt32(4_000_000 + index), pid: ProcessInfo.processInfo.processIdentifier,
+                                bundleID: nil, appName: "Filler", title: "Filler window \(index + 1)",
+                                isMinimized: false, isFocused: false, badge: nil)
+                }
+            }
             let buttons = TaskbarLogic.buttons(from: items, groupByApp: settings.taskbarGroupsByApp)
 
             // Decide between one row and two from the room the fixed parts leave.
@@ -366,8 +374,8 @@ public final class TaskbarController {
             let rowCount = TaskbarLogic.rowCount(buttonCount: buttons.count, availableWidth: width - fixed,
                                                  minButtonWidth: single.minButtonWidth, spacing: 4,
                                                  allowSecondRow: settings.taskbarSecondRow)
-            let showsLabels = appearance.showsLabels && TaskbarLogic.titlesFit(
-                buttonCount: buttons.count, rows: rowCount, availableWidth: width - fixed, spacing: 4, fontSize: font)
+            // Titles are the user's choice; each button shows as much of its own as fits.
+            let showsLabels = appearance.showsLabels
             let metrics = TaskbarMetrics(height: appearance.height, rows: rowCount, showsLabels: showsLabels,
                                          fontSize: appearance.fontSize)
             if bar.model.showsLabels != showsLabels { bar.model.showsLabels = showsLabels }
@@ -674,6 +682,25 @@ public final class TaskbarController {
 
     // MARK: Test support
 
+    /// A fixed number of buttons for the main bar, so a test can crowd it to a known degree
+    /// whatever the display's width: stand-ins are added after the real buttons, or real ones
+    /// are left off. Always nil outside tests.
+    private var testButtonCount: Int?
+
+    /// Shows as many buttons on the main bar as make each about `buttonWidth` points wide;
+    /// 0 goes back to the real buttons. Works from the room the row really has, as last laid out.
+    public func crowd(toButtonWidth buttonWidth: Double) {
+        defer { update() }
+        guard buttonWidth > 0, let bar = bars.first(where: \.isMain) ?? bars.first else {
+            testButtonCount = nil
+            return
+        }
+        let frames = bar.model.buttons.compactMap { bar.model.frames[$0.id] }
+        guard let first = frames.map(\.minX).min(), let last = frames.map(\.maxX).max() else { return }
+        let room = Double(last - first + bar.model.slackFrame.width)
+        testButtonCount = max(2, Int((room + 4) / (buttonWidth + 4)))
+    }
+
     public struct BarState {
         public var frame: CGRect
         public var visible: Bool
@@ -719,12 +746,26 @@ public final class TaskbarController {
     public var buttonFrames: [[String: Any]] {
         guard let bar = bars.first else { return [] }
         let origin = ScreenGeometry.topLeftRect(fromCocoa: bar.panel.frame).origin
+        let metrics = bar.model.metrics
         func entry(_ id: String, _ name: String) -> [String: Any]? {
             guard let frame = bar.model.frames[id] else { return nil }
-            return ["id": id, "name": name, "x": Double(origin.x + frame.midX), "y": Double(origin.y + frame.midY)]
+            let fit = TaskbarLogic.buttonFit(width: frame.width, iconSize: metrics.iconSize, fontSize: metrics.fontSize,
+                                             wantsTitle: bar.model.showsLabels, hasCount: false)
+            return ["id": id, "name": name, "x": Double(origin.x + frame.midX), "y": Double(origin.y + frame.midY),
+                    "w": Double(frame.width), "titled": id.hasPrefix("pin-") ? false : fit.showsTitle,
+                    "titleWidth": Double(fit.titleWidth)]
         }
         return bar.model.buttons.compactMap { entry($0.id, $0.title) }
             + bar.model.pins.compactMap { entry(TaskbarView.pinID($0), $0.name) }
+    }
+
+    /// The empty width between the window buttons and the right-hand parts of the main bar.
+    public var slack: Double { Double((bars.first(where: \.isMain) ?? bars.first)?.model.slackFrame.width ?? 0) }
+
+    /// Widths the buttons may take, for tests: the widest a titled button gets and the narrowest.
+    public var buttonWidthLimits: [String: Double] {
+        guard let metrics = (bars.first(where: \.isMain) ?? bars.first)?.model.metrics else { return [:] }
+        return ["max": Double(metrics.labelledWidth), "min": Double(metrics.compactWidth)]
     }
 
     public func clickTray() {

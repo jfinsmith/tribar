@@ -183,6 +183,22 @@ sleep 2
 dump 08j-taskbar-short
 shot 08j-taskbar-short
 cmd set taskbarHeight=46
+sleep 1.5
+
+# A crowded bar: buttons share the room and shorten their titles, then fall back to icons
+# only when there is no room for letters. The bar is given a set number of buttons.
+dump 08j1-taskbar-before-crowd
+cmd taskbar-crowd 64
+sleep 2.5
+dump 08j2-taskbar-crowded
+shot 08j2-taskbar-crowded
+cmd taskbar-crowd 36
+sleep 2.5
+dump 08j3-taskbar-packed
+shot 08j3-taskbar-packed
+cmd taskbar-crowd 0
+sleep 1.5
+dump 08j4-taskbar-uncrowded
 cmd set taskbarSecondRow=1
 sleep 1
 

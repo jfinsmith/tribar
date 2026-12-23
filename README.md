@@ -83,7 +83,9 @@ appears.
 - **World clocks** show in the clock popup once you add them in Settings › Taskbar.
 - **Look** (Settings › Taskbar): edge to edge or floating, any height from 26 to 68, text
   size on its own slider, a colour wash, buttons on the left or in the centre, titles on or
-  off, and a second row that appears when the buttons no longer fit.
+  off, and a second row that appears when the buttons no longer fit. As windows pile up the
+  buttons narrow together and shorten their titles to fill the bar; a button shows its icon
+  alone only when no letters would fit.
 - **One button per app** groups an app's windows; each click steps to its next window.
 - **Hide the Dock** hides the real Dock while the taskbar is on. The Dock comes back exactly
   as it was when you turn this off or quit Tribar.
