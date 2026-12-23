@@ -340,8 +340,9 @@ public final class TaskbarController {
             var items = TaskbarLogic.items(windows: windows, screenFrame: bar.screenFrame, isMainScreen: bar.isMain,
                                            allSpaces: settings.taskbarAllSpaces, focusedID: registry.focusedWindowID,
                                            firstSeen: firstSeen, badges: badges.badges)
-            if testExtraButtons > 0, bar.isMain {
-                items += (0..<testExtraButtons).map { index in
+            if let count = testButtonCount, bar.isMain {
+                items = Array(items.prefix(count))
+                items += (0..<max(0, count - items.count)).map { index in
                     TaskbarItem(id: UInt32(4_000_000 + index), pid: ProcessInfo.processInfo.processIdentifier,
                                 bundleID: nil, appName: "Filler", title: "Filler window \(index + 1)",
                                 isMinimized: false, isFocused: false, badge: nil)
@@ -681,23 +682,23 @@ public final class TaskbarController {
 
     // MARK: Test support
 
-    /// Stand-in buttons added after the real ones, so a test can crowd the bar without opening
-    /// dozens of windows. Always zero outside tests.
-    private var testExtraButtons = 0
+    /// A fixed number of buttons for the main bar, so a test can crowd it to a known degree
+    /// whatever the display's width: stand-ins are added after the real buttons, or real ones
+    /// are left off. Always nil outside tests.
+    private var testButtonCount: Int?
 
-    /// Fills the main bar until each button is about `buttonWidth` points wide; 0 removes the
-    /// stand-ins again. Works from the room the row really has, as last laid out.
+    /// Shows as many buttons on the main bar as make each about `buttonWidth` points wide;
+    /// 0 goes back to the real buttons. Works from the room the row really has, as last laid out.
     public func crowd(toButtonWidth buttonWidth: Double) {
         defer { update() }
         guard buttonWidth > 0, let bar = bars.first(where: \.isMain) ?? bars.first else {
-            testExtraButtons = 0
+            testButtonCount = nil
             return
         }
-        let real = bar.model.buttons.filter { $0.appName != "Filler" }
         let frames = bar.model.buttons.compactMap { bar.model.frames[$0.id] }
         guard let first = frames.map(\.minX).min(), let last = frames.map(\.maxX).max() else { return }
         let room = Double(last - first + bar.model.slackFrame.width)
-        testExtraButtons = max(0, Int((room + 4) / (buttonWidth + 4)) - real.count)
+        testButtonCount = max(2, Int((room + 4) / (buttonWidth + 4)))
     }
 
     public struct BarState {
